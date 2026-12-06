@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.archelper.app.core.data.ChartRepository
 import com.archelper.app.core.data.SettingsStore
+import com.archelper.app.core.data.ThemeMode
 import com.archelper.app.core.model.B50Report
 import com.archelper.app.core.model.ChartRecord
 import com.archelper.app.core.model.OcrAnalysisResult
@@ -64,6 +65,8 @@ data class OcrUiState(
 data class SettingsUiState(
     val deepSeekApiKey: String = "",
     val arcaeaPackage: String = SettingsStore.DEFAULT_ARCAEA_PKG,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColorEnabled: Boolean = true,
     val chartDbVersion: String = "",
     val chartDbUpdatedAt: String = "",
     val chartCount: Int = 0,
@@ -92,7 +95,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _settingsState = MutableStateFlow(
         SettingsUiState(
             deepSeekApiKey = settings.deepSeekApiKey,
-            arcaeaPackage = settings.arcaeaPackage
+            arcaeaPackage = settings.arcaeaPackage,
+            themeMode = settings.themeMode,
+            dynamicColorEnabled = settings.dynamicColorEnabled
         )
     )
     val settingsState: StateFlow<SettingsUiState> = _settingsState.asStateFlow()
@@ -131,6 +136,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearB50Messages() {
         _b50State.update { it.copy(statusMessage = null, errorTitle = null, errorDetail = null) }
+    }
+
+    fun clearB50StatusMessage() {
+        _b50State.update { it.copy(statusMessage = null) }
     }
 
     fun extractSt3ViaRoot() {
@@ -401,6 +410,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 message = "设置已保存"
             )
         }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        settings.themeMode = mode
+        _settingsState.update { it.copy(themeMode = mode) }
+    }
+
+    fun setDynamicColor(enabled: Boolean) {
+        settings.dynamicColorEnabled = enabled
+        _settingsState.update { it.copy(dynamicColorEnabled = enabled) }
     }
 
     fun checkRoot() {

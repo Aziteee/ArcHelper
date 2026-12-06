@@ -1,5 +1,6 @@
 package com.archelper.app.ui.settings
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -22,12 +24,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,23 +40,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.archelper.app.core.data.ThemeMode
 import com.archelper.app.ui.SettingsUiState
-import com.archelper.app.ui.theme.ArcCardBorder
-import com.archelper.app.ui.theme.ArcGreen
-import com.archelper.app.ui.theme.ArcRed
-import com.archelper.app.ui.theme.ArcSecondary
-import com.archelper.app.ui.theme.ArcSurface
-import com.archelper.app.ui.theme.ArcTextSecondary
+import com.archelper.app.ui.theme.LocalArcColors
 
 @Composable
 fun SettingsScreen(
     state: SettingsUiState,
     onSaveSettings: (apiKey: String, arcaeaPackage: String) -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
     onCheckRoot: () -> Unit,
     onUpdateChartDb: () -> Unit,
     modifier: Modifier = Modifier
@@ -61,6 +62,10 @@ fun SettingsScreen(
     var pkgInput by remember(state.arcaeaPackage) { mutableStateOf(state.arcaeaPackage) }
     var showKey by remember { mutableStateOf(false) }
 
+    val colorScheme = MaterialTheme.colorScheme
+    val arcColors = LocalArcColors.current
+    val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -68,10 +73,60 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Appearance & Theme card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerLow),
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Palette, contentDescription = null, tint = colorScheme.primary)
+                    Text("外观与主题", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = state.themeMode == mode,
+                            onClick = { onThemeModeChange(mode) },
+                            label = { Text(mode.label) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("动态取色 (Material You)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = if (supportsDynamicColor) {
+                                "从系统壁纸提取主题强调色"
+                            } else {
+                                "需要 Android 12 及以上系统，当前使用默认配色"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.dynamicColorEnabled && supportsDynamicColor,
+                        onCheckedChange = onDynamicColorChange,
+                        enabled = supportsDynamicColor
+                    )
+                }
+            }
+        }
+
         // DeepSeek & Game package settings
         Card(
-            colors = CardDefaults.cardColors(containerColor = ArcSurface),
-            border = BorderStroke(1.dp, ArcCardBorder),
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerLow),
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
             shape = RoundedCornerShape(18.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -110,7 +165,7 @@ fun SettingsScreen(
                     Text(
                         text = state.message,
                         style = MaterialTheme.typography.bodySmall,
-                        color = ArcSecondary
+                        color = colorScheme.primary
                     )
                 }
             }
@@ -118,13 +173,14 @@ fun SettingsScreen(
 
         // Root Zero-trace check card
         Card(
-            colors = CardDefaults.cardColors(containerColor = ArcSurface),
-            border = BorderStroke(1.dp, ArcCardBorder),
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerLow),
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
             shape = RoundedCornerShape(18.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Security, contentDescription = null, tint = ArcGreen)
+                    Icon(Icons.Default.Security, contentDescription = null, tint = arcColors.success)
                     Text("Root 零痕迹读取说明", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 Text(
@@ -132,7 +188,7 @@ fun SettingsScreen(
                         "本应用私有目录，再于本地以只读模式打开 SQLite 数据库。整个过程不会向 Arcaea 目录写入、修改或删除任何文件，" +
                         "也不会在 /sdcard 或 /data/local/tmp 留下任何临时副本。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = ArcTextSecondary
+                    color = colorScheme.onSurfaceVariant
                 )
 
                 OutlinedButton(onClick = onCheckRoot, enabled = !state.isCheckingRoot) {
@@ -144,17 +200,18 @@ fun SettingsScreen(
                 }
 
                 state.rootCheck?.let { chk ->
+                    val accent = if (chk.available) arcColors.success else colorScheme.error
                     Surface(
-                        color = (if (chk.available) ArcGreen else ArcRed).copy(alpha = 0.14f),
+                        color = accent.copy(alpha = 0.14f),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
                                 text = if (chk.available) "Root 可用 (${chk.identity})" else "Root 不可用",
                                 fontWeight = FontWeight.Bold,
-                                color = if (chk.available) ArcGreen else ArcRed
+                                color = accent
                             )
-                            Text(chk.detail, style = MaterialTheme.typography.bodySmall, color = Color.White)
+                            Text(chk.detail, style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurface)
                         }
                     }
                 }
@@ -163,8 +220,9 @@ fun SettingsScreen(
 
         // Chart database card
         Card(
-            colors = CardDefaults.cardColors(containerColor = ArcSurface),
-            border = BorderStroke(1.dp, ArcCardBorder),
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerLow),
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
             shape = RoundedCornerShape(18.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -172,12 +230,12 @@ fun SettingsScreen(
                 Text(
                     "当前版本：v${state.chartDbVersion.ifBlank { "未知" }}（更新日期 ${state.chartDbUpdatedAt.ifBlank { "-" }}）· 共 ${state.chartCount} 张谱面",
                     style = MaterialTheme.typography.bodySmall,
-                    color = ArcTextSecondary
+                    color = colorScheme.onSurfaceVariant
                 )
                 Text(
                     "数据来源：SmartRTE/SmartRTE.github.io (songlist + constants.json + chartmeta.json)",
                     style = MaterialTheme.typography.bodySmall,
-                    color = ArcTextSecondary
+                    color = colorScheme.onSurfaceVariant
                 )
                 OutlinedButton(onClick = onUpdateChartDb, enabled = !state.isUpdatingDb) {
                     if (state.isUpdatingDb) {

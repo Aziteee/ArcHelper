@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,8 +26,6 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.archelper.app.core.model.ChartRecord
-import com.archelper.app.ui.theme.ArcSurface
-import com.archelper.app.ui.theme.ArcTextSecondary
 
 @Composable
 fun SongJacketImage(
@@ -44,13 +43,13 @@ fun SongJacketImage(
     Surface(
         modifier = modifier.size(size),
         shape = RoundedCornerShape(cornerRadius),
-        color = ArcSurface,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(1.5.dp, borderColor.copy(alpha = 0.85f))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ArcSurface),
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center
         ) {
             if (!failed) {
@@ -76,7 +75,7 @@ fun SongJacketImage(
                 Icon(
                     imageVector = Icons.Default.MusicNote,
                     contentDescription = null,
-                    tint = ArcTextSecondary,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(size * 0.45f)
                 )
             }

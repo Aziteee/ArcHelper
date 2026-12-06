@@ -24,10 +24,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,15 +56,7 @@ import com.archelper.app.core.ptt.PttCalculator
 import com.archelper.app.ui.B50Filter
 import com.archelper.app.ui.B50UiState
 import com.archelper.app.ui.components.SongJacketImage
-import com.archelper.app.ui.theme.ArcCardBorder
-import com.archelper.app.ui.theme.ArcGold
-import com.archelper.app.ui.theme.ArcGreen
-import com.archelper.app.ui.theme.ArcPrimary
-import com.archelper.app.ui.theme.ArcRed
-import com.archelper.app.ui.theme.ArcSecondary
-import com.archelper.app.ui.theme.ArcSurface
-import com.archelper.app.ui.theme.ArcSurfaceVariant
-import com.archelper.app.ui.theme.ArcTextSecondary
+import com.archelper.app.ui.theme.LocalArcColors
 import com.archelper.app.ui.theme.difficultyColor
 
 @Composable
@@ -124,26 +114,16 @@ fun B50Screen(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth(),
-                    color = ArcSecondary
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
 
         if (state.errorTitle != null) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                MessageBanner(
+                ErrorBanner(
                     title = state.errorTitle,
                     body = state.errorDetail.orEmpty(),
-                    isError = true,
-                    onDismiss = onDismissMessages
-                )
-            }
-        } else if (state.statusMessage != null) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                MessageBanner(
-                    title = "状态",
-                    body = state.statusMessage,
-                    isError = false,
                     onDismiss = onDismissMessages
                 )
             }
@@ -188,35 +168,16 @@ private fun ActionHeaderCard(
     onExportReport: () -> Unit
 ) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = ArcSurface),
-        border = BorderStroke(1.dp, ArcCardBorder),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = RoundedCornerShape(18.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "ST3 存档解析 & B50 报告",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "只读流式镜像提取 · 不修改游戏目录任何文件与权限",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ArcGreen
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Default.Security,
-                    contentDescription = null,
-                    tint = ArcGreen,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+            Text(
+                text = "ST3 存档解析 & B50 报告",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -225,14 +186,13 @@ private fun ActionHeaderCard(
                 Button(
                     onClick = onExtractRoot,
                     enabled = !state.isLoading,
-                    modifier = Modifier.weight(1.2f),
-                    colors = ButtonDefaults.buttonColors(containerColor = ArcPrimary)
+                    modifier = Modifier.weight(1.2f)
                 ) {
                     if (state.isLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
-                            color = Color.Black
+                            color = MaterialTheme.colorScheme.onPrimary
                         )
                     } else {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -269,12 +229,17 @@ private fun ActionHeaderCard(
 
 @Composable
 private fun PotentialSummaryCard(report: B50Report) {
+    val arcColors = LocalArcColors.current
+    val colorScheme = MaterialTheme.colorScheme
     val gradient = Brush.linearGradient(
-        listOf(Color(0xFF281F52), Color(0xFF1A2246), Color(0xFF18152E))
+        listOf(
+            colorScheme.primaryContainer,
+            colorScheme.secondaryContainer
+        )
     )
     Card(
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.5.dp, ArcPrimary.copy(alpha = 0.6f))
+        border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.35f))
     ) {
         Column(
             modifier = Modifier
@@ -289,28 +254,23 @@ private fun PotentialSummaryCard(report: B50Report) {
             ) {
                 Column {
                     Text(
-                        text = "ARCAEA v7.x POTENTIAL",
+                        text = "Potential",
                         style = MaterialTheme.typography.labelMedium,
-                        color = ArcTextSecondary,
+                        color = colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                         letterSpacing = 1.2.sp
                     )
                     Text(
                         text = report.formattedPotential,
                         fontSize = 42.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = ArcGold,
+                        color = colorScheme.primary,
                         fontFamily = FontFamily.Monospace
-                    )
-                    Text(
-                        text = "(2×ΣB10 + ΣB11..50) / 60",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ArcTextSecondary
                     )
                 }
 
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    StatPill("B10 均分", PttCalculator.floorTruncate(report.b10Average, 3), ArcGold)
-                    StatPill("B50 均分", PttCalculator.floorTruncate(report.b50Average, 3), ArcSecondary)
+                    StatPill("B10 均分", PttCalculator.floorTruncate(report.b10Average, 3), colorScheme.primary)
+                    StatPill("B50 均分", PttCalculator.floorTruncate(report.b50Average, 3), colorScheme.secondary)
                 }
             }
 
@@ -329,7 +289,7 @@ private fun PotentialSummaryCard(report: B50Report) {
                 Text(
                     text = "注：有 ${report.unmatchedCount} 条未知曲目 ID 未匹配，可在「设置」中更新定数表。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = ArcGold
+                    color = arcColors.gold
                 )
             }
         }
@@ -339,16 +299,16 @@ private fun PotentialSummaryCard(report: B50Report) {
 @Composable
 private fun StatPill(label: String, value: String, color: Color) {
     Surface(
-        color = Color.Black.copy(alpha = 0.28f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.4f))
+        border = BorderStroke(1.dp, color.copy(alpha = 0.35f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = ArcTextSecondary)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 value,
                 style = MaterialTheme.typography.labelLarge,
@@ -364,16 +324,16 @@ private fun StatPill(label: String, value: String, color: Color) {
 private fun MiniMetric(label: String, value: String, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
-        color = Color.Black.copy(alpha = 0.24f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.74f),
         shape = RoundedCornerShape(10.dp)
     ) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = ArcTextSecondary, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             Text(
                 value,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1
             )
         }
@@ -418,19 +378,24 @@ private fun FilterAndSearchRow(
 
 @Composable
 private fun B50ScoreCard(rank: Int, item: ScoredChart) {
+    val arcColors = LocalArcColors.current
+    val colorScheme = MaterialTheme.colorScheme
     val isB10 = rank <= 10
     val isB50 = rank <= 50
     val borderColor = when {
-        isB10 -> ArcGold.copy(alpha = 0.85f)
-        isB50 -> ArcCardBorder
-        else -> ArcCardBorder.copy(alpha = 0.45f)
+        isB10 -> colorScheme.primary.copy(alpha = 0.72f)
+        isB50 -> colorScheme.outlineVariant
+        else -> colorScheme.outlineVariant.copy(alpha = 0.55f)
     }
-    val diffClr = difficultyColor(item.chart.diff)
+    val containerColor = when {
+        isB10 -> colorScheme.primaryContainer.copy(alpha = if (arcColors.isDark) 0.42f else 0.5f)
+        isB50 -> colorScheme.surfaceContainerLow
+        else -> colorScheme.surfaceContainerLowest
+    }
+    val diffClr = difficultyColor(item.chart.diff, arcColors.isDark)
 
     Card(
-        colors = CardDefaults.cardColors(
-            containerColor = if (isB10) Color(0xFF231D44) else ArcSurfaceVariant
-        ),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
         border = BorderStroke(if (isB10) 1.5.dp else 1.dp, borderColor),
         shape = RoundedCornerShape(16.dp)
     ) {
@@ -457,7 +422,7 @@ private fun B50ScoreCard(rank: Int, item: ScoredChart) {
                         text = "#$rank",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (isB10) ArcGold else ArcTextSecondary
+                        color = if (isB10) colorScheme.primary else colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = item.chart.displayTitle,
@@ -468,7 +433,7 @@ private fun B50ScoreCard(rank: Int, item: ScoredChart) {
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     Surface(
-                        color = diffClr.copy(alpha = 0.25f),
+                        color = diffClr.copy(alpha = if (arcColors.isDark) 0.25f else 0.14f),
                         shape = RoundedCornerShape(6.dp),
                         border = BorderStroke(1.dp, diffClr)
                     ) {
@@ -476,7 +441,7 @@ private fun B50ScoreCard(rank: Int, item: ScoredChart) {
                             text = "${item.chart.diff} ${item.chart.constant}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = if (arcColors.isDark) Color.White else diffClr,
                             maxLines = 1,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
@@ -487,7 +452,7 @@ private fun B50ScoreCard(rank: Int, item: ScoredChart) {
                     text = PttCalculator.formatScore(item.score),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = colorScheme.onSurface,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1
                 )
@@ -495,7 +460,7 @@ private fun B50ScoreCard(rank: Int, item: ScoredChart) {
                 Text(
                     text = "P:${item.perfect}(+${item.shinyPerfect}) F:${item.far} L:${item.lost}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = ArcTextSecondary,
+                    color = colorScheme.onSurfaceVariant,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -508,13 +473,13 @@ private fun B50ScoreCard(rank: Int, item: ScoredChart) {
                 Text(
                     text = "PTT",
                     style = MaterialTheme.typography.labelSmall,
-                    color = ArcTextSecondary
+                    color = colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = PttCalculator.floorTruncate(item.playPotential, 3),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
-                    color = ArcSecondary,
+                    color = if (isB10) colorScheme.primary else colorScheme.secondary,
                     fontFamily = FontFamily.Monospace
                 )
             }
@@ -528,8 +493,8 @@ private fun EmptySt3GuideCard(
     onPickSt3File: () -> Unit
 ) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = ArcSurface),
-        border = BorderStroke(1.dp, ArcCardBorder),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = RoundedCornerShape(18.dp)
     ) {
         Column(
@@ -545,7 +510,7 @@ private fun EmptySt3GuideCard(
                 "点击「Root 读取 ST3」即可通过 su 管道零痕迹读取 /data/data/moe.low.arc/files/st3 并生成 Arcaea v7.x B50 报告；" +
                     "你也可以通过「导入 ST3」手动选择已备份的 st3 文件。",
                 style = MaterialTheme.typography.bodyMedium,
-                color = ArcTextSecondary
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = onExtractRoot) { Text("立即 Root 读取") }
@@ -556,16 +521,15 @@ private fun EmptySt3GuideCard(
 }
 
 @Composable
-private fun MessageBanner(
+private fun ErrorBanner(
     title: String,
     body: String,
-    isError: Boolean,
     onDismiss: () -> Unit
 ) {
-    val accent = if (isError) ArcRed else ArcGreen
+    val colorScheme = MaterialTheme.colorScheme
     Surface(
-        color = accent.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.6f)),
+        color = colorScheme.errorContainer,
+        border = BorderStroke(1.dp, colorScheme.error.copy(alpha = 0.5f)),
         shape = RoundedCornerShape(14.dp)
     ) {
         Row(
@@ -575,13 +539,13 @@ private fun MessageBanner(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.labelLarge, color = accent, fontWeight = FontWeight.Bold)
+                Text(title, style = MaterialTheme.typography.labelLarge, color = colorScheme.error, fontWeight = FontWeight.Bold)
                 if (body.isNotBlank()) {
-                    Text(body, style = MaterialTheme.typography.bodySmall, color = Color.White)
+                    Text(body, style = MaterialTheme.typography.bodySmall, color = colorScheme.onErrorContainer)
                 }
             }
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "关闭", tint = accent)
+                Icon(Icons.Default.Close, contentDescription = "关闭", tint = colorScheme.error)
             }
         }
     }

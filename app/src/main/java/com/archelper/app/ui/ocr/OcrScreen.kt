@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -65,15 +64,7 @@ import com.archelper.app.core.model.OcrAnalysisResult
 import com.archelper.app.core.ptt.PttCalculator
 import com.archelper.app.ui.OcrUiState
 import com.archelper.app.ui.components.SongJacketImage
-import com.archelper.app.ui.theme.ArcCardBorder
-import com.archelper.app.ui.theme.ArcGold
-import com.archelper.app.ui.theme.ArcGreen
-import com.archelper.app.ui.theme.ArcPrimary
-import com.archelper.app.ui.theme.ArcRed
-import com.archelper.app.ui.theme.ArcSecondary
-import com.archelper.app.ui.theme.ArcSurface
-import com.archelper.app.ui.theme.ArcSurfaceVariant
-import com.archelper.app.ui.theme.ArcTextSecondary
+import com.archelper.app.ui.theme.LocalArcColors
 import com.archelper.app.ui.theme.difficultyColor
 import java.io.File
 import java.util.Locale
@@ -102,8 +93,9 @@ fun OcrScreen(
     ) {
         // Top action card
         Card(
-            colors = CardDefaults.cardColors(containerColor = ArcSurface),
-            border = BorderStroke(1.dp, ArcCardBorder),
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             shape = RoundedCornerShape(18.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -116,13 +108,12 @@ fun OcrScreen(
                     "在 Arcaea 结算页面点击「分享」并选择 ArcHelper，或手动选择一张成绩截图；" +
                         "支持立绘遮挡右侧曲名/曲师时的模糊前缀与物量联合匹配。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = ArcTextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = onPickImage,
-                        enabled = !state.isProcessing,
-                        colors = ButtonDefaults.buttonColors(containerColor = ArcPrimary)
+                        enabled = !state.isProcessing
                     ) {
                         Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -144,25 +135,27 @@ fun OcrScreen(
 
         if (state.isProcessing) {
             Card(
-                colors = CardDefaults.cardColors(containerColor = ArcSurfaceVariant),
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("正在调用 DeepSeek OCR 识别并匹配曲目…", style = MaterialTheme.typography.bodyMedium)
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = ArcSecondary)
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
         }
 
         if (state.errorMessage != null) {
             Surface(
-                color = ArcRed.copy(alpha = 0.15f),
-                border = BorderStroke(1.dp, ArcRed.copy(alpha = 0.6f)),
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.errorContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Text(
                     text = state.errorMessage,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(14.dp)
                 )
@@ -171,8 +164,9 @@ fun OcrScreen(
 
         if (state.cachedImagePath != null) {
             Card(
-                colors = CardDefaults.cardColors(containerColor = ArcSurface),
-                border = BorderStroke(1.dp, ArcCardBorder),
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 AsyncImage(
@@ -212,15 +206,15 @@ fun OcrScreen(
             }
             AnimatedVisibility(visible = showRawText) {
                 Surface(
-                    color = Color.Black.copy(alpha = 0.35f),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, ArcCardBorder)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Text(
                         text = res.parsed.rawText,
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
-                        color = ArcTextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(12.dp)
                     )
                 }
@@ -260,10 +254,12 @@ private fun ResultBreakdownCard(
     onEditScore: () -> Unit,
     onOpenManualSearch: () -> Unit
 ) {
+    val arcColors = LocalArcColors.current
+    val colorScheme = MaterialTheme.colorScheme
     val chart = res.selectedChart
     Card(
-        colors = CardDefaults.cardColors(containerColor = ArcSurfaceVariant),
-        border = BorderStroke(1.5.dp, ArcPrimary.copy(alpha = 0.65f)),
+        colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.5.dp, colorScheme.primary.copy(alpha = 0.55f)),
         shape = RoundedCornerShape(18.dp)
     ) {
         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -276,7 +272,7 @@ private fun ResultBreakdownCard(
                     SongJacketImage(
                         chart = chart,
                         size = 72.dp,
-                        borderColor = difficultyColor(chart.diff)
+                        borderColor = difficultyColor(chart.diff, arcColors.isDark)
                     )
                     Spacer(Modifier.width(12.dp))
                 }
@@ -286,9 +282,9 @@ private fun ResultBreakdownCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val diffClr = difficultyColor(chart.diff)
+                            val diffClr = difficultyColor(chart.diff, arcColors.isDark)
                             Surface(
-                                color = diffClr.copy(alpha = 0.25f),
+                                color = diffClr.copy(alpha = if (arcColors.isDark) 0.25f else 0.14f),
                                 border = BorderStroke(1.dp, diffClr),
                                 shape = RoundedCornerShape(6.dp)
                             ) {
@@ -296,6 +292,7 @@ private fun ResultBreakdownCard(
                                     "${chart.diff} ${chart.levelLabel} · 定数 ${chart.constant}",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
+                                    color = if (arcColors.isDark) Color.White else diffClr,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
@@ -303,7 +300,7 @@ private fun ResultBreakdownCard(
                                 Text(
                                     "物量 ${chart.notes}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = ArcTextSecondary
+                                    color = colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -315,14 +312,14 @@ private fun ResultBreakdownCard(
                         Text(
                             text = chart.displayArtist,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = ArcTextSecondary
+                            color = colorScheme.onSurfaceVariant
                         )
                     } else {
                         Text(
                             text = "未能自动锁定曲目",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = ArcGold
+                            color = arcColors.gold
                         )
                         OutlinedButton(onClick = onOpenManualSearch) {
                             Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -333,12 +330,12 @@ private fun ResultBreakdownCard(
                 }
 
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("单曲 PTT", style = MaterialTheme.typography.labelSmall, color = ArcTextSecondary)
+                    Text("单曲 PTT", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant)
                     Text(
                         text = res.playPotential?.let { PttCalculator.floorTruncate(it, 3) } ?: "--",
                         fontSize = 32.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = ArcGold,
+                        color = colorScheme.primary,
                         fontFamily = FontFamily.Monospace
                     )
                 }
@@ -346,7 +343,7 @@ private fun ResultBreakdownCard(
 
             // Score + Grade + Clear toggle
             Surface(
-                color = Color.Black.copy(alpha = 0.26f),
+                color = colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Row(
@@ -357,7 +354,7 @@ private fun ResultBreakdownCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column {
-                        Text("识别分数", style = MaterialTheme.typography.labelSmall, color = ArcTextSecondary)
+                        Text("识别分数", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = PttCalculator.formatScore(res.effectiveScore),
@@ -366,12 +363,12 @@ private fun ResultBreakdownCard(
                                 fontFamily = FontFamily.Monospace
                             )
                             Surface(
-                                color = ArcSecondary.copy(alpha = 0.2f),
+                                color = colorScheme.secondaryContainer,
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
                                     res.grade,
-                                    color = ArcSecondary,
+                                    color = colorScheme.onSecondaryContainer,
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.labelMedium,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
@@ -400,14 +397,14 @@ private fun ResultBreakdownCard(
                 Text(
                     text = "PURE $p  ·  FAR $f  ·  LOST $l$sumStr",
                     style = MaterialTheme.typography.bodySmall,
-                    color = ArcTextSecondary
+                    color = colorScheme.onSurfaceVariant
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = if (res.effectiveIsClear) "已通关 (+0.2)" else "Track Lost (+0)",
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (res.effectiveIsClear) ArcGreen else ArcRed
+                        color = if (res.effectiveIsClear) arcColors.success else colorScheme.error
                     )
                     Switch(
                         checked = res.effectiveIsClear,
@@ -420,10 +417,11 @@ private fun ResultBreakdownCard(
             res.b50Impact?.let { impact ->
                 val deltaStr = String.format(Locale.US, "%+.3f", impact.delta)
                 val rankStr = impact.newRank?.let { "位列第 #$it" } ?: "未入榜"
+                val accent = if (impact.delta > 0.0) arcColors.success else colorScheme.primary
                 Surface(
-                    color = (if (impact.delta > 0.0) ArcGreen else ArcPrimary).copy(alpha = 0.14f),
+                    color = accent.copy(alpha = 0.14f),
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, (if (impact.delta > 0.0) ArcGreen else ArcCardBorder))
+                    border = BorderStroke(1.dp, if (impact.delta > 0.0) arcColors.success else colorScheme.outlineVariant)
                 ) {
                     Text(
                         text = if (impact.delta > 0.00001) {
@@ -432,7 +430,7 @@ private fun ResultBreakdownCard(
                             "对比当前 ST3：$rankStr · 未超越现有该谱面最高分或未进 B50"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White,
+                        color = colorScheme.onSurface,
                         modifier = Modifier.padding(10.dp)
                     )
                 }
@@ -448,9 +446,10 @@ private fun CandidatesCard(
     onSelectCandidate: (ChartRecord) -> Unit,
     onOpenManualSearch: () -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     Card(
-        colors = CardDefaults.cardColors(containerColor = ArcSurface),
-        border = BorderStroke(1.dp, ArcCardBorder),
+        colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, colorScheme.outlineVariant),
         shape = RoundedCornerShape(16.dp)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -475,7 +474,7 @@ private fun CandidatesCard(
                 Text(
                     "未自动匹配到候选曲目，请点击右上角「手动搜索」选择谱面。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = ArcTextSecondary
+                    color = colorScheme.onSurfaceVariant
                 )
             } else {
                 FlowRow(
@@ -499,7 +498,7 @@ private fun CandidatesCard(
                                         Text(
                                             cand.reasons.joinToString(" · "),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = ArcTextSecondary,
+                                            color = colorScheme.onSurfaceVariant,
                                             maxLines = 1
                                         )
                                     }
@@ -551,6 +550,7 @@ private fun ManualChartSearchDialog(
 ) {
     var query by remember { mutableStateOf("") }
     val matches = remember(query) { onSearch(query) }
+    val arcColors = LocalArcColors.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -573,7 +573,7 @@ private fun ManualChartSearchDialog(
                 ) {
                     items(matches, key = { it.key }) { chart ->
                         Surface(
-                            color = ArcSurfaceVariant,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -587,7 +587,7 @@ private fun ManualChartSearchDialog(
                                 SongJacketImage(
                                     chart = chart,
                                     size = 44.dp,
-                                    borderColor = difficultyColor(chart.diff),
+                                    borderColor = difficultyColor(chart.diff, arcColors.isDark),
                                     cornerRadius = 8.dp
                                 )
                                 Spacer(Modifier.width(10.dp))
@@ -601,14 +601,14 @@ private fun ManualChartSearchDialog(
                                     Text(
                                         chart.displayArtist,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = ArcTextSecondary,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1
                                     )
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     "${chart.diff} ${chart.constant}",
-                                    color = difficultyColor(chart.diff),
+                                    color = difficultyColor(chart.diff, arcColors.isDark),
                                     fontWeight = FontWeight.Bold
                                 )
                             }

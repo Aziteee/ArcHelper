@@ -1,15 +1,19 @@
 package com.archelper.app
 
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +25,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -29,19 +34,20 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import com.archelper.app.core.data.ThemeMode
 import com.archelper.app.ui.MainTab
 import com.archelper.app.ui.MainViewModel
 import com.archelper.app.ui.b50.B50Screen
 import com.archelper.app.ui.ocr.OcrScreen
 import com.archelper.app.ui.settings.SettingsScreen
-import com.archelper.app.ui.theme.ArcBg
 import com.archelper.app.ui.theme.ArcHelperTheme
-import com.archelper.app.ui.theme.ArcSurface
 
 class MainActivity : ComponentActivity() {
 
@@ -53,7 +59,31 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            ArcHelperTheme {
+            val settingsState by viewModel.settingsState.collectAsState()
+            val systemDark = isSystemInDarkTheme()
+            val useDarkTheme = when (settingsState.themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+
+            LaunchedEffect(useDarkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(
+                        AndroidColor.TRANSPARENT,
+                        AndroidColor.TRANSPARENT
+                    ) { useDarkTheme },
+                    navigationBarStyle = SystemBarStyle.auto(
+                        AndroidColor.argb(0xe6, 0xFF, 0xFF, 0xFF),
+                        AndroidColor.argb(0x80, 0x1b, 0x1b, 0x1b)
+                    ) { useDarkTheme }
+                )
+            }
+
+            ArcHelperTheme(
+                darkTheme = useDarkTheme,
+                dynamicColor = settingsState.dynamicColorEnabled
+            ) {
                 ArcHelperApp(
                     viewModel = viewModel,
                     onShareImageUri = { uri -> sharePngReport(uri) }
@@ -106,6 +136,15 @@ private fun ArcHelperApp(
     val b50State by viewModel.b50State.collectAsState()
     val ocrState by viewModel.ocrState.collectAsState()
     val settingsState by viewModel.settingsState.collectAsState()
+    val context = LocalContext.current
+
+    LaunchedEffect(b50State.statusMessage) {
+        val message = b50State.statusMessage
+        if (!message.isNullOrBlank()) {
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            viewModel.clearB50StatusMessage()
+        }
+    }
 
     val st3Picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -122,7 +161,7 @@ private fun ArcHelperApp(
     val isWideScreen = LocalConfiguration.current.screenWidthDp >= 600
 
     Scaffold(
-        containerColor = ArcBg,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             CenterAlignedTopAppBar(
                 title = {
@@ -132,13 +171,13 @@ private fun ArcHelperApp(
                     )
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                    containerColor = ArcSurface
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             )
         },
         bottomBar = {
             if (!isWideScreen) {
-                NavigationBar(containerColor = ArcSurface) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     MainTab.entries.forEach { tab ->
                         NavigationBarItem(
                             selected = activeTab == tab,
@@ -157,7 +196,7 @@ private fun ArcHelperApp(
                 .padding(innerPadding)
         ) {
             if (isWideScreen) {
-                NavigationRail(containerColor = ArcSurface) {
+                NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     MainTab.entries.forEach { tab ->
                         NavigationRailItem(
                             selected = activeTab == tab,
@@ -192,6 +231,8 @@ private fun ArcHelperApp(
                     MainTab.SETTINGS -> SettingsScreen(
                         state = settingsState,
                         onSaveSettings = { key, pkg -> viewModel.saveSettings(key, pkg) },
+                        onThemeModeChange = { viewModel.setThemeMode(it) },
+                        onDynamicColorChange = { viewModel.setDynamicColor(it) },
                         onCheckRoot = { viewModel.checkRoot() },
                         onUpdateChartDb = { viewModel.updateChartDatabase() }
                     )
