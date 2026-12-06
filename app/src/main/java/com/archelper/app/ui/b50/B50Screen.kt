@@ -401,7 +401,7 @@ private fun FilterAndSearchRow(
             onValueChange = onSearchChange,
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            placeholder = { Text("按曲名、曲师或难度 (FTR/BYD/ETR/INS) 筛选…") },
+            placeholder = { Text("按曲名、曲师或难度筛选…") },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {

@@ -2,6 +2,7 @@ package com.archelper.app.ui.settings
 
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,8 +16,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -25,6 +31,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,10 +47,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.archelper.app.BuildConfig
 import com.archelper.app.core.data.ThemeMode
 import com.archelper.app.ui.SettingsUiState
 
@@ -64,6 +75,7 @@ fun SettingsScreen(
 
     val colorScheme = MaterialTheme.colorScheme
     val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val uriHandler = LocalUriHandler.current
 
     Column(
         modifier = modifier
@@ -80,10 +92,7 @@ fun SettingsScreen(
             shape = RoundedCornerShape(18.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Palette, contentDescription = null, tint = colorScheme.primary)
-                    Text("外观与主题", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
+                SettingsCardHeader(icon = Icons.Default.Palette, title = "外观与主题")
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeMode.entries.forEach { mode ->
@@ -129,7 +138,7 @@ fun SettingsScreen(
             shape = RoundedCornerShape(18.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("API 与游戏配置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                SettingsCardHeader(icon = Icons.Default.Tune, title = "API 与游戏配置")
 
                 OutlinedTextField(
                     value = apiKeyInput,
@@ -178,7 +187,7 @@ fun SettingsScreen(
             shape = RoundedCornerShape(18.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("曲目定数数据库", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                SettingsCardHeader(icon = Icons.Default.LibraryMusic, title = "曲目定数数据库")
                 Text(
                     "当前版本：v${state.chartDbVersion.ifBlank { "未知" }}（更新日期 ${state.chartDbUpdatedAt.ifBlank { "-" }}）· 共 ${state.chartCount} 张谱面",
                     style = MaterialTheme.typography.bodySmall,
@@ -209,7 +218,7 @@ fun SettingsScreen(
             shape = RoundedCornerShape(18.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("本地分数记录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                SettingsCardHeader(icon = Icons.Default.History, title = "本地分数记录")
                 Text(
                     "当前已保存 ${state.localOverrideCount} 条手动修改/本地最高记录。" +
                         "导入新的 ST3 存档时，低于记录的分数会沿用本地记录，高于记录的分数会自动覆盖。",
@@ -222,6 +231,44 @@ fun SettingsScreen(
                 ) {
                     Text("清空本地分数记录 (${state.localOverrideCount})")
                 }
+            }
+        }
+
+        // About & acknowledgements card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerLow),
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SettingsCardHeader(icon = Icons.Default.Info, title = "关于")
+
+                Text(
+                    text = "ArcHelper v${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+
+                AboutLinkRow(
+                    title = "开源仓库",
+                    subtitle = REPO_URL,
+                    onClick = { runCatching { uriHandler.openUri(REPO_URL) } }
+                )
+
+                HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+                Text(
+                    text = "数据致谢",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+
+                AboutLinkRow(
+                    title = "SmartRTE/SmartRTE.github.io",
+                    subtitle = SMARTRTE_REPO_URL,
+                    onClick = { runCatching { uriHandler.openUri(SMARTRTE_REPO_URL) } }
+                )
             }
         }
     }
@@ -242,6 +289,62 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { showClearOverridesConfirm = false }) { Text("取消") }
             }
+        )
+    }
+}
+
+private const val REPO_URL = "https://github.com/Aziteee/ArcHelper"
+private const val SMARTRTE_REPO_URL = "https://github.com/SmartRTE/SmartRTE.github.io"
+
+@Composable
+private fun SettingsCardHeader(
+    icon: ImageVector,
+    title: String
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun AboutLinkRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = colorScheme.primary
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+            contentDescription = "打开链接",
+            tint = colorScheme.primary,
+            modifier = Modifier.size(18.dp)
         )
     }
 }

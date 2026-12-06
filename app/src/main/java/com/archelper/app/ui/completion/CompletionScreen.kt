@@ -755,7 +755,7 @@ private fun CompletionControlsCard(
             onValueChange = onSearchChange,
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            placeholder = { Text("按曲名、曲师、难度 (FTR/BYD/ETR/INS) 筛选…") },
+            placeholder = { Text("按曲名、曲师、难度筛选…") },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             trailingIcon = {
                 if (state.searchQuery.isNotEmpty()) {
