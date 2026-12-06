@@ -39,7 +39,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,11 +56,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.archelper.app.core.model.B50Impact
 import com.archelper.app.core.model.B50Report
+import com.archelper.app.core.model.ChartRecord
+import com.archelper.app.core.model.ClearStatus
+import com.archelper.app.core.model.CompletionEntry
 import com.archelper.app.core.model.ScoredChart
 import com.archelper.app.core.ptt.PttCalculator
 import com.archelper.app.ui.B50Filter
 import com.archelper.app.ui.B50UiState
+import com.archelper.app.ui.components.ChartScoreDetailDialog
 import com.archelper.app.ui.components.SongJacketImage
 import com.archelper.app.ui.theme.LocalArcColors
 import com.archelper.app.ui.theme.difficultyColor
@@ -71,9 +79,18 @@ fun B50Screen(
     onFilterChange: (B50Filter) -> Unit,
     onSearchChange: (String) -> Unit,
     onDismissMessages: () -> Unit,
+    onSimulateTargetImpact: (ChartRecord, Int, Boolean) -> B50Impact?,
+    onSaveLocalScore: (ChartRecord, Int, ClearStatus, Int, Int, Int, Int) -> Unit,
+    onDeleteLocalOverride: (ChartRecord) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val report = state.report
+    var selectedChartKey by remember { mutableStateOf<String?>(null) }
+    val selectedPair = remember(report, selectedChartKey) {
+        val key = selectedChartKey ?: return@remember null
+        val idx = report?.allScores?.indexOfFirst { it.chart.key == key } ?: -1
+        if (idx >= 0 && report != null) (idx + 1) to report.allScores[idx] else null
+    }
     val displayedItems = remember(report, state.filter, state.searchQuery) {
         if (report == null) {
             emptyList()
@@ -150,7 +167,11 @@ fun B50Screen(
                 items = displayedItems,
                 key = { _, pair -> "${pair.first}_${pair.second.chart.key}" }
             ) { _, (rank, scored) ->
-                B50ScoreCard(rank = rank, item = scored)
+                B50ScoreCard(
+                    rank = rank,
+                    item = scored,
+                    onClick = { selectedChartKey = scored.chart.key }
+                )
             }
         } else if (!state.isLoading) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -160,6 +181,19 @@ fun B50Screen(
                 )
             }
         }
+    }
+
+    selectedPair?.let { (rank, scored) ->
+        ChartScoreDetailDialog(
+            entry = CompletionEntry(chart = scored.chart, scored = scored),
+            hasScores = true,
+            b50Rank = rank,
+            hasLocalOverride = scored.isLocalOverride,
+            onSimulateTargetImpact = onSimulateTargetImpact,
+            onSaveLocalScore = onSaveLocalScore,
+            onDeleteLocalOverride = onDeleteLocalOverride,
+            onDismiss = { selectedChartKey = null }
+        )
     }
 }
 
@@ -382,7 +416,11 @@ private fun FilterAndSearchRow(
 }
 
 @Composable
-private fun B50ScoreCard(rank: Int, item: ScoredChart) {
+private fun B50ScoreCard(
+    rank: Int,
+    item: ScoredChart,
+    onClick: () -> Unit
+) {
     val arcColors = LocalArcColors.current
     val colorScheme = MaterialTheme.colorScheme
     val isB10 = rank <= 10
@@ -399,23 +437,30 @@ private fun B50ScoreCard(rank: Int, item: ScoredChart) {
     }
     val diffClr = difficultyColor(item.chart.diff, arcColors.isDark)
     val relTime = remember(item.date) { PttCalculator.formatRelativeTime(item.date) }
-    val judgementsText = remember(item.perfect, item.shinyPerfect, item.far, item.lost, arcColors) {
+    val judgementsText = remember(item.perfect, item.shinyPerfect, item.far, item.lost, item.isLocalOverride, arcColors, colorScheme) {
         buildAnnotatedString {
-            withStyle(SpanStyle(color = arcColors.pure)) {
-                append("P: ${item.perfect} (+${item.shinyPerfect})")
-            }
-            append("  ")
-            withStyle(SpanStyle(color = arcColors.far)) {
-                append("F: ${item.far}")
-            }
-            append("  ")
-            withStyle(SpanStyle(color = arcColors.lost)) {
-                append("L: ${item.lost}")
+            if (item.isLocalOverride && item.perfect == 0 && item.far == 0 && item.lost == 0) {
+                withStyle(SpanStyle(color = colorScheme.primary)) {
+                    append("本地记录")
+                }
+            } else {
+                withStyle(SpanStyle(color = arcColors.pure)) {
+                    append("P: ${item.perfect} (+${item.shinyPerfect})")
+                }
+                append("  ")
+                withStyle(SpanStyle(color = arcColors.far)) {
+                    append("F: ${item.far}")
+                }
+                append("  ")
+                withStyle(SpanStyle(color = arcColors.lost)) {
+                    append("L: ${item.lost}")
+                }
             }
         }
     }
 
     Card(
+        onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = BorderStroke(if (isB10) 1.5.dp else 1.dp, borderColor),
         shape = RoundedCornerShape(14.dp)
@@ -498,10 +543,10 @@ private fun B50ScoreCard(rank: Int, item: ScoredChart) {
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     Text(
-                        text = item.clearStatus.shortLabel,
+                        text = if (item.isLocalOverride) "${item.clearStatus.shortLabel} · 本地" else item.clearStatus.shortLabel,
                         style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
                         fontWeight = FontWeight.SemiBold,
-                        color = colorScheme.onSurface,
+                        color = if (item.isLocalOverride) colorScheme.primary else colorScheme.onSurface,
                         maxLines = 1
                     )
                 }

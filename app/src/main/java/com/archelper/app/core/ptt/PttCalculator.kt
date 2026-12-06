@@ -4,6 +4,7 @@ import com.archelper.app.core.model.B50Impact
 import com.archelper.app.core.model.B50Report
 import com.archelper.app.core.model.ChartRecord
 import com.archelper.app.core.model.ClearStatus
+import com.archelper.app.core.model.LocalScoreRecord
 import com.archelper.app.core.model.RawScoreRow
 import com.archelper.app.core.model.ScoredChart
 import java.util.Locale
@@ -35,8 +36,8 @@ object PttCalculator {
         return round(total * 1e9) / 1e9
     }
 
-    fun gradeForScore(score: Int, far: Int = -1, lost: Int = -1): String {
-        if (score >= 10_000_000 || (far == 0 && lost == 0 && score >= 9_900_000)) return "PM"
+    fun gradeForScore(score: Int, far: Int = -1, lost: Int = -1, perfect: Int = -1): String {
+        if (score >= 10_000_000 || (far == 0 && lost == 0 && perfect != 0 && score >= 9_900_000)) return "PM"
         return when {
             score >= 9_900_000 -> "EX+"
             score >= 9_800_000 -> "EX"
@@ -85,11 +86,18 @@ object PttCalculator {
         }
     }
 
-    fun buildB50Report(
+    data class MergedScoresResult(
+        val rows: List<RawScoreRow>,
+        val overriddenKeys: Set<String>,
+        val updatedLocalRecords: List<LocalScoreRecord>,
+        val hasLocalUpdates: Boolean
+    )
+
+    fun mergeWithLocalOverrides(
         rawRows: List<RawScoreRow>,
-        chartLookup: (songId: String, ratingClass: Int) -> ChartRecord?
-    ): B50Report {
-        // Deduplicate by (songId, songDifficulty) keeping best score & best clear status
+        localRecords: List<LocalScoreRecord>
+    ): MergedScoresResult {
+        // Deduplicate ST3 rows by (songId, songDifficulty) keeping best score & best clear status
         val deduped = LinkedHashMap<String, RawScoreRow>()
         for (row in rawRows) {
             val key = "${row.songId}#${row.songDifficulty}"
@@ -107,9 +115,104 @@ object PttCalculator {
             }
         }
 
+        if (localRecords.isEmpty()) {
+            return MergedScoresResult(
+                rows = deduped.values.toList(),
+                overriddenKeys = emptySet(),
+                updatedLocalRecords = emptyList(),
+                hasLocalUpdates = false
+            )
+        }
+
+        val merged = LinkedHashMap<String, RawScoreRow>(deduped)
+        val overriddenKeys = HashSet<String>(localRecords.size)
+        val updatedLocals = ArrayList<LocalScoreRecord>(localRecords.size)
+        var hasUpdates = false
+
+        for (local in localRecords) {
+            val key = local.key
+            val st3Row = deduped[key]
+            when {
+                st3Row == null -> {
+                    merged[key] = local.toRawScoreRow()
+                    overriddenKeys.add(key)
+                    updatedLocals.add(local)
+                }
+                st3Row.score < local.score -> {
+                    merged[key] = local.toRawScoreRow()
+                    overriddenKeys.add(key)
+                    updatedLocals.add(local)
+                }
+                st3Row.score > local.score -> {
+                    // ST3 has a strictly higher score: ST3 wins and overwrites the recorded local value
+                    merged[key] = st3Row
+                    updatedLocals.add(
+                        LocalScoreRecord(
+                            songId = st3Row.songId,
+                            ratingClass = st3Row.songDifficulty,
+                            score = st3Row.score,
+                            perfect = st3Row.perfectCount,
+                            shinyPerfect = st3Row.shinyPerfectCount,
+                            far = st3Row.nearCount,
+                            lost = st3Row.missCount,
+                            clearType = st3Row.clearType,
+                            updatedAtMillis = System.currentTimeMillis()
+                        )
+                    )
+                    hasUpdates = true
+                }
+                else -> {
+                    // Equal score: if local had no P/F/L details and ST3 does, enrich from ST3; otherwise keep local
+                    if (local.perfect == 0 && st3Row.perfectCount > 0) {
+                        val combinedClear = maxOf(st3Row.clearType, local.clearType)
+                        merged[key] = st3Row.copy(clearType = combinedClear)
+                        updatedLocals.add(
+                            LocalScoreRecord(
+                                songId = st3Row.songId,
+                                ratingClass = st3Row.songDifficulty,
+                                score = st3Row.score,
+                                perfect = st3Row.perfectCount,
+                                shinyPerfect = st3Row.shinyPerfectCount,
+                                far = st3Row.nearCount,
+                                lost = st3Row.missCount,
+                                clearType = combinedClear,
+                                updatedAtMillis = System.currentTimeMillis()
+                            )
+                        )
+                        hasUpdates = true
+                    } else {
+                        merged[key] = local.toRawScoreRow()
+                        overriddenKeys.add(key)
+                        updatedLocals.add(local)
+                    }
+                }
+            }
+        }
+
+        return MergedScoresResult(
+            rows = merged.values.toList(),
+            overriddenKeys = overriddenKeys,
+            updatedLocalRecords = updatedLocals,
+            hasLocalUpdates = hasUpdates
+        )
+    }
+
+    fun buildB50Report(
+        rawRows: List<RawScoreRow>,
+        localRecords: List<LocalScoreRecord> = emptyList(),
+        chartLookup: (songId: String, ratingClass: Int) -> ChartRecord?
+    ): B50Report {
+        val merged = mergeWithLocalOverrides(rawRows, localRecords)
+        return buildReportFromMerged(merged, chartLookup)
+    }
+
+    fun buildReportFromMerged(
+        merged: MergedScoresResult,
+        chartLookup: (songId: String, ratingClass: Int) -> ChartRecord?
+    ): B50Report {
         var unmatched = 0
-        val scored = ArrayList<ScoredChart>(deduped.size)
-        for (row in deduped.values) {
+        val scored = ArrayList<ScoredChart>(merged.rows.size)
+        for (row in merged.rows) {
             val chart = chartLookup(row.songId, row.songDifficulty)
             if (chart == null) {
                 unmatched++
@@ -117,7 +220,7 @@ object PttCalculator {
             }
             val clearStatus = ClearStatus.fromCode(row.clearType, row.score)
             val ptt = calculatePlayPotential(row.score, chart.constant, clearStatus.isCleared)
-            val grade = gradeForScore(row.score, row.nearCount, row.missCount)
+            val grade = gradeForScore(row.score, row.nearCount, row.missCount, row.perfectCount)
             scored.add(
                 ScoredChart(
                     chart = chart,
@@ -129,7 +232,8 @@ object PttCalculator {
                     clearStatus = clearStatus,
                     grade = grade,
                     playPotential = ptt,
-                    date = row.date
+                    date = row.date,
+                    isLocalOverride = chart.key in merged.overriddenKeys
                 )
             )
         }

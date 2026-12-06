@@ -107,8 +107,37 @@ data class ScoredChart(
     val clearStatus: ClearStatus,
     val grade: String,
     val playPotential: Double,
-    val date: Long
+    val date: Long,
+    val isLocalOverride: Boolean = false
 )
+
+@Serializable
+data class LocalScoreRecord(
+    val songId: String,
+    val ratingClass: Int,
+    val score: Int,
+    val perfect: Int = 0,
+    val shinyPerfect: Int = 0,
+    val far: Int = 0,
+    val lost: Int = 0,
+    val clearType: Int,
+    val updatedAtMillis: Long = System.currentTimeMillis()
+) {
+    val key: String get() = "$songId#$ratingClass"
+
+    fun toRawScoreRow(): RawScoreRow = RawScoreRow(
+        songId = songId,
+        songDifficulty = ratingClass,
+        score = score,
+        perfectCount = perfect,
+        shinyPerfectCount = shinyPerfect,
+        nearCount = far,
+        missCount = lost,
+        date = updatedAtMillis,
+        health = if (clearType == ClearStatus.TRACK_LOST.ordinal) -1 else 100,
+        clearType = clearType
+    )
+}
 
 data class B50Report(
     val overallPotential: Double,

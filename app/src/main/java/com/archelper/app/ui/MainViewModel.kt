@@ -7,14 +7,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.archelper.app.core.completion.CompletionCalculator
 import com.archelper.app.core.data.ChartRepository
+import com.archelper.app.core.data.LocalScoreOverrideStore
 import com.archelper.app.core.data.SettingsStore
 import com.archelper.app.core.data.ThemeMode
 import com.archelper.app.core.model.B50Impact
 import com.archelper.app.core.model.B50Report
 import com.archelper.app.core.model.ChartRecord
+import com.archelper.app.core.model.ClearStatus
 import com.archelper.app.core.model.CompletionReport
 import com.archelper.app.core.model.CompletionSortMode
+import com.archelper.app.core.model.LocalScoreRecord
 import com.archelper.app.core.model.OcrAnalysisResult
+import com.archelper.app.core.model.RawScoreRow
 import com.archelper.app.core.ptt.PttCalculator
 import com.archelper.app.ocr.ArcaeaOcrParser
 import com.archelper.app.ocr.DeepSeekOcrClient
@@ -90,6 +94,7 @@ data class SettingsUiState(
     val chartDbVersion: String = "",
     val chartDbUpdatedAt: String = "",
     val chartCount: Int = 0,
+    val localOverrideCount: Int = 0,
     val isUpdatingDb: Boolean = false,
     val isCheckingRoot: Boolean = false,
     val rootCheck: RootCheckResult? = null,
@@ -101,7 +106,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val ctx = application.applicationContext
     private val settings = SettingsStore(ctx)
     private val chartRepo = ChartRepository(ctx)
+    private val localOverrides = LocalScoreOverrideStore(ctx)
     private val ocrClient = DeepSeekOcrClient()
+
+    @Volatile
+    private var latestSt3Rows: List<RawScoreRow> = emptyList()
 
     private val _activeTab = MutableStateFlow(MainTab.B50)
     val activeTab: StateFlow<MainTab> = _activeTab.asStateFlow()
@@ -140,10 +149,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     chartDbVersion = chartRepo.version(),
                     chartDbUpdatedAt = chartRepo.updatedAt(),
-                    chartCount = chartRepo.allCharts().size
+                    chartCount = chartRepo.allCharts().size,
+                    localOverrideCount = localOverrides.count()
                 )
             }
-            rebuildCompletionReport()
+            if (localOverrides.count() > 0) {
+                rebuildReportsFromCurrentRows()
+            } else {
+                rebuildCompletionReport()
+            }
             // Auto-load previously extracted local snapshot if present
             val cachedSnap = RootSt3Extractor.snapshotFile(ctx)
             if (cachedSnap.exists() && RootSt3Extractor.isValidSqliteFile(cachedSnap)) {
@@ -234,9 +248,103 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _completionState.update { it.copy(statusMessage = null) }
     }
 
-    fun simulateChartTargetImpact(chart: ChartRecord, targetScore: Int): B50Impact? {
-        val ptt = PttCalculator.calculatePlayPotential(targetScore, chart.constant, isClear = true)
+    fun simulateChartTargetImpact(
+        chart: ChartRecord,
+        targetScore: Int,
+        isClear: Boolean = true
+    ): B50Impact? {
+        val ptt = PttCalculator.calculatePlayPotential(targetScore, chart.constant, isClear = isClear)
         return PttCalculator.simulateB50Impact(_b50State.value.report, chart, ptt, targetScore)
+    }
+
+    fun saveLocalScoreOverride(
+        chart: ChartRecord,
+        score: Int,
+        clearStatus: ClearStatus,
+        perfect: Int,
+        shinyPerfect: Int,
+        far: Int,
+        lost: Int
+    ) {
+        val clampedScore = score.coerceIn(0, 10_050_000)
+        val st3Existing = latestSt3Rows
+            .filter { it.songId == chart.songId && it.songDifficulty == chart.ratingClass }
+            .maxOfOrNull { it.score }
+
+        val cleanPure = perfect.coerceAtLeast(0)
+        val cleanShiny = shinyPerfect.coerceIn(0, cleanPure)
+        val record = LocalScoreRecord(
+            songId = chart.songId,
+            ratingClass = chart.ratingClass,
+            score = clampedScore,
+            perfect = cleanPure,
+            shinyPerfect = cleanShiny,
+            far = far.coerceAtLeast(0),
+            lost = lost.coerceAtLeast(0),
+            clearType = clearStatus.ordinal,
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        localOverrides.upsert(record)
+        val msg = if (st3Existing != null && st3Existing > clampedScore) {
+            "当前 ST3 已有更高成绩 (${PttCalculator.formatScore(st3Existing)})，已沿用更高成绩"
+        } else {
+            "已保存「${chart.displayTitle}」本地成绩"
+        }
+        rebuildReportsFromCurrentRows(statusMessage = msg)
+    }
+
+    fun deleteLocalScoreOverride(chart: ChartRecord) {
+        localOverrides.remove(chart.key)
+        rebuildReportsFromCurrentRows(statusMessage = "已恢复/删除「${chart.displayTitle}」本地记录")
+    }
+
+    fun clearAllLocalScoreOverrides() {
+        localOverrides.clearAll()
+        rebuildReportsFromCurrentRows(settingsMessage = "已清空全部本地分数记录")
+    }
+
+    private fun rebuildReportsFromCurrentRows(
+        statusMessage: String? = null,
+        settingsMessage: String? = null
+    ) {
+        if (!chartRepo.isLoaded()) return
+        val locals = localOverrides.getAll()
+        val merged = PttCalculator.mergeWithLocalOverrides(latestSt3Rows, locals)
+        if (merged.hasLocalUpdates) {
+            localOverrides.replaceAll(merged.updatedLocalRecords)
+        }
+        val finalCount = localOverrides.count()
+        _settingsState.update {
+            it.copy(
+                localOverrideCount = finalCount,
+                message = settingsMessage ?: it.message
+            )
+        }
+
+        if (latestSt3Rows.isEmpty() && finalCount == 0) {
+            _b50State.update { it.copy(report = null, statusMessage = statusMessage ?: it.statusMessage) }
+            rebuildCompletionReport()
+            refreshOcrB50Impact()
+            return
+        }
+
+        val report = PttCalculator.buildReportFromMerged(merged) { songId, rc ->
+            chartRepo.findChart(songId, rc)
+        }
+        _b50State.update {
+            it.copy(
+                report = report,
+                statusMessage = statusMessage ?: it.statusMessage
+            )
+        }
+        rebuildCompletionReport()
+        refreshOcrB50Impact()
+    }
+
+    fun findB50Rank(chartKey: String): Int? {
+        val scores = _b50State.value.report?.allScores ?: return null
+        val idx = scores.indexOfFirst { it.chart.key == chartKey }
+        return if (idx >= 0) idx + 1 else null
     }
 
     fun exportCompletionReport(onShareReady: (Uri) -> Unit) {
@@ -341,20 +449,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         runCatching {
             withContext(Dispatchers.IO) { chartRepo.ensureLoaded() }
             val rows = St3DatabaseReader.readScores(dbFile)
-            PttCalculator.buildB50Report(rows) { songId, rc ->
+            latestSt3Rows = rows
+            val currentLocals = localOverrides.getAll()
+            val merged = PttCalculator.mergeWithLocalOverrides(rows, currentLocals)
+            if (merged.hasLocalUpdates) {
+                withContext(Dispatchers.IO) {
+                    localOverrides.replaceAll(merged.updatedLocalRecords)
+                }
+            }
+            val report = PttCalculator.buildReportFromMerged(merged) { songId, rc ->
                 chartRepo.findChart(songId, rc)
             }
-        }.onSuccess { report ->
+            Triple(report, merged.overriddenKeys.size, localOverrides.count())
+        }.onSuccess { (report, activeOverrideCount, totalLocalCount) ->
+            val overrideSuffix = if (activeOverrideCount > 0) " · 沿用 $activeOverrideCount 条本地记录" else ""
             _b50State.update {
                 it.copy(
                     isLoading = false,
                     report = report,
                     lastImportedAt = settings.lastSt3ImportMillis,
-                    statusMessage = "$statusPrefix · 共解析 ${report.totalCount} 条成绩",
+                    statusMessage = "$statusPrefix · 共解析 ${report.totalCount} 条成绩$overrideSuffix",
                     errorTitle = null,
                     errorDetail = null
                 )
             }
+            _settingsState.update { it.copy(localOverrideCount = totalLocalCount) }
             rebuildCompletionReport()
             refreshOcrB50Impact()
         }.onFailure { err ->

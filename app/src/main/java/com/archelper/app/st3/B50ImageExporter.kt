@@ -462,23 +462,28 @@ object B50ImageExporter {
         canvas.drawText(potStr, x, rect.top + 109f, potPaint)
         canvas.drawText(item.clearStatus.shortLabel, x + potW + 12f, rect.top + 109f, clearPaint)
 
-        // Row 4: Colored P/F/L + relative time
+        // Row 4: Colored P/F/L + relative time (or 本地记录 when manual without judgements)
         val relTime = PttCalculator.formatRelativeTime(item.date)
         val timeW = if (relTime.isNotEmpty()) timePaint.measureText(relTime) else 0f
 
-        val pStr = "P: ${item.perfect} (+${item.shinyPerfect})"
-        val fStr = "F: ${item.far}"
-        val lStr = "L: ${item.lost}"
-        val gapW = 10f
+        if (item.isLocalOverride && item.perfect == 0 && item.far == 0 && item.lost == 0) {
+            judgePaint.color = palette.primary
+            canvas.drawText("本地记录", x, rect.top + 138f, judgePaint)
+        } else {
+            val pStr = "P: ${item.perfect} (+${item.shinyPerfect})"
+            val fStr = "F: ${item.far}"
+            val lStr = "L: ${item.lost}"
+            val gapW = 10f
 
-        judgePaint.color = palette.pureColor
-        canvas.drawText(pStr, x, rect.top + 138f, judgePaint)
-        val fX = x + judgePaint.measureText(pStr) + gapW
-        judgePaint.color = palette.farColor
-        canvas.drawText(fStr, fX, rect.top + 138f, judgePaint)
-        val lX = fX + judgePaint.measureText(fStr) + gapW
-        judgePaint.color = palette.lostColor
-        canvas.drawText(lStr, lX, rect.top + 138f, judgePaint)
+            judgePaint.color = palette.pureColor
+            canvas.drawText(pStr, x, rect.top + 138f, judgePaint)
+            val fX = x + judgePaint.measureText(pStr) + gapW
+            judgePaint.color = palette.farColor
+            canvas.drawText(fStr, fX, rect.top + 138f, judgePaint)
+            val lX = fX + judgePaint.measureText(fStr) + gapW
+            judgePaint.color = palette.lostColor
+            canvas.drawText(lStr, lX, rect.top + 138f, judgePaint)
+        }
 
         if (relTime.isNotEmpty()) {
             canvas.drawText(relTime, rightEdge - timeW, rect.top + 138f, timePaint)

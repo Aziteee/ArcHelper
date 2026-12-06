@@ -157,6 +157,14 @@ private fun ArcHelperApp(
         }
     }
 
+    LaunchedEffect(settingsState.message) {
+        val message = settingsState.message
+        if (!message.isNullOrBlank()) {
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            viewModel.clearSettingsMessage()
+        }
+    }
+
     val st3Picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -232,7 +240,16 @@ private fun ArcHelperApp(
                         },
                         onFilterChange = { viewModel.setB50Filter(it) },
                         onSearchChange = { viewModel.setB50Search(it) },
-                        onDismissMessages = { viewModel.clearB50Messages() }
+                        onDismissMessages = { viewModel.clearB50Messages() },
+                        onSimulateTargetImpact = { chart, target, isClear ->
+                            viewModel.simulateChartTargetImpact(chart, target, isClear)
+                        },
+                        onSaveLocalScore = { chart, score, clear, pure, shiny, far, lost ->
+                            viewModel.saveLocalScoreOverride(chart, score, clear, pure, shiny, far, lost)
+                        },
+                        onDeleteLocalOverride = { chart ->
+                            viewModel.deleteLocalScoreOverride(chart)
+                        }
                     )
                     MainTab.COMPLETION -> CompletionScreen(
                         state = completionState,
@@ -253,9 +270,16 @@ private fun ArcHelperApp(
                         onToggleSectionCollapsed = { viewModel.toggleCompletionSectionCollapsed(it) },
                         onSetAllCollapsed = { viewModel.setAllCompletionSectionsCollapsed(it) },
                         onDismissError = { viewModel.clearCompletionMessages() },
-                        onSimulateTargetImpact = { chart, target ->
-                            viewModel.simulateChartTargetImpact(chart, target)
-                        }
+                        onSimulateTargetImpact = { chart, target, isClear ->
+                            viewModel.simulateChartTargetImpact(chart, target, isClear)
+                        },
+                        onSaveLocalScore = { chart, score, clear, pure, shiny, far, lost ->
+                            viewModel.saveLocalScoreOverride(chart, score, clear, pure, shiny, far, lost)
+                        },
+                        onDeleteLocalOverride = { chart ->
+                            viewModel.deleteLocalScoreOverride(chart)
+                        },
+                        onFindB50Rank = { key -> viewModel.findB50Rank(key) }
                     )
                     MainTab.OCR -> OcrScreen(
                         state = ocrState,
@@ -272,7 +296,8 @@ private fun ArcHelperApp(
                         onThemeModeChange = { viewModel.setThemeMode(it) },
                         onDynamicColorChange = { viewModel.setDynamicColor(it) },
                         onCheckRoot = { viewModel.checkRoot() },
-                        onUpdateChartDb = { viewModel.updateChartDatabase() }
+                        onUpdateChartDb = { viewModel.updateChartDatabase() },
+                        onClearLocalOverrides = { viewModel.clearAllLocalScoreOverrides() }
                     )
                 }
             }

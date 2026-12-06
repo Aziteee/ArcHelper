@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -33,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,11 +58,13 @@ fun SettingsScreen(
     onDynamicColorChange: (Boolean) -> Unit,
     onCheckRoot: () -> Unit,
     onUpdateChartDb: () -> Unit,
+    onClearLocalOverrides: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var apiKeyInput by remember(state.deepSeekApiKey) { mutableStateOf(state.deepSeekApiKey) }
     var pkgInput by remember(state.arcaeaPackage) { mutableStateOf(state.arcaeaPackage) }
     var showKey by remember { mutableStateOf(false) }
+    var showClearOverridesConfirm by remember { mutableStateOf(false) }
 
     val colorScheme = MaterialTheme.colorScheme
     val arcColors = LocalArcColors.current
@@ -248,5 +252,48 @@ fun SettingsScreen(
                 }
             }
         }
+
+        // Local score override records card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerLow),
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("本地分数记录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "当前已保存 ${state.localOverrideCount} 条手动修改/本地最高记录。" +
+                        "导入新的 ST3 存档时，低于记录的分数会沿用本地记录，高于记录的分数会自动覆盖。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = { showClearOverridesConfirm = true },
+                    enabled = state.localOverrideCount > 0
+                ) {
+                    Text("清空本地分数记录 (${state.localOverrideCount})")
+                }
+            }
+        }
+    }
+
+    if (showClearOverridesConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearOverridesConfirm = false },
+            title = { Text("确认清空本地记录？") },
+            text = { Text("将清除所有手动录入或记录的本地分数（共 ${state.localOverrideCount} 条），并恢复为当前 ST3 存档中的成绩。") },
+            confirmButton = {
+                Button(onClick = {
+                    onClearLocalOverrides()
+                    showClearOverridesConfirm = false
+                }) {
+                    Text("确认清空")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearOverridesConfirm = false }) { Text("取消") }
+            }
+        )
     }
 }

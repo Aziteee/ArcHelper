@@ -71,11 +71,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.archelper.app.core.completion.CompletionCalculator
@@ -89,6 +86,7 @@ import com.archelper.app.core.model.CompletionStats
 import com.archelper.app.core.model.ConstantSection
 import com.archelper.app.core.ptt.PttCalculator
 import com.archelper.app.ui.CompletionUiState
+import com.archelper.app.ui.components.ChartScoreDetailDialog
 import com.archelper.app.ui.components.SongJacketImage
 import com.archelper.app.ui.theme.LocalArcColors
 import com.archelper.app.ui.theme.difficultyColor
@@ -113,7 +111,10 @@ fun CompletionScreen(
     onToggleSectionCollapsed: (Int) -> Unit,
     onSetAllCollapsed: (Boolean) -> Unit,
     onDismissError: () -> Unit,
-    onSimulateTargetImpact: (ChartRecord, Int) -> B50Impact?,
+    onSimulateTargetImpact: (ChartRecord, Int, Boolean) -> B50Impact?,
+    onSaveLocalScore: (ChartRecord, Int, ClearStatus, Int, Int, Int, Int) -> Unit,
+    onDeleteLocalOverride: (ChartRecord) -> Unit,
+    onFindB50Rank: (String) -> Int? = { null },
     modifier: Modifier = Modifier
 ) {
     val report = state.report
@@ -121,7 +122,11 @@ fun CompletionScreen(
     val scope = rememberCoroutineScope()
 
     var showRangeDialog by remember { mutableStateOf(false) }
-    var selectedEntry by remember { mutableStateOf<CompletionEntry?>(null) }
+    var selectedChartKey by remember { mutableStateOf<String?>(null) }
+    val selectedEntry = remember(report, selectedChartKey) {
+        val key = selectedChartKey ?: return@remember null
+        report?.sections?.asSequence()?.flatMap { it.visibleEntries }?.firstOrNull { it.chart.key == key }
+    }
 
     val showProgress = state.isExporting || isLoadingSt3
     val showError = state.errorMessage != null
@@ -264,7 +269,7 @@ fun CompletionScreen(
                         ) { entry ->
                             CompletionChartTile(
                                 entry = entry,
-                                onClick = { selectedEntry = entry }
+                                onClick = { selectedChartKey = entry.chart.key }
                             )
                         }
                     }
@@ -287,11 +292,15 @@ fun CompletionScreen(
     }
 
     selectedEntry?.let { entry ->
-        CompletionEntryDetailDialog(
+        ChartScoreDetailDialog(
             entry = entry,
             hasScores = report?.hasScores == true,
+            b50Rank = onFindB50Rank(entry.chart.key),
+            hasLocalOverride = entry.scored?.isLocalOverride == true,
             onSimulateTargetImpact = onSimulateTargetImpact,
-            onDismiss = { selectedEntry = null }
+            onSaveLocalScore = onSaveLocalScore,
+            onDeleteLocalOverride = onDeleteLocalOverride,
+            onDismiss = { selectedChartKey = null }
         )
     }
 }
@@ -1235,235 +1244,6 @@ private fun ConstantPickerColumn(
             }
         }
     }
-}
-
-@Composable
-private fun CompletionEntryDetailDialog(
-    entry: CompletionEntry,
-    hasScores: Boolean,
-    onSimulateTargetImpact: (ChartRecord, Int) -> B50Impact?,
-    onDismiss: () -> Unit
-) {
-    val chart = entry.chart
-    val scored = entry.scored
-    val colorScheme = MaterialTheme.colorScheme
-    val arcColors = LocalArcColors.current
-    val diffClr = difficultyColor(chart.diff, arcColors.isDark)
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SongJacketImage(
-                    chart = chart,
-                    size = 64.dp,
-                    borderColor = diffClr,
-                    cornerRadius = 10.dp,
-                    dimmed = !entry.hasRecord
-                )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = chart.displayTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (chart.displayArtist.isNotBlank()) {
-                        Text(
-                            text = chart.displayArtist,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            color = diffClr.copy(alpha = if (arcColors.isDark) 0.25f else 0.14f),
-                            border = BorderStroke(1.dp, diffClr),
-                            shape = RoundedCornerShape(6.dp)
-                        ) {
-                            Text(
-                                text = "${chart.diff} ${chart.levelLabel} · 定数 ${chart.constant}",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (arcColors.isDark) Color.White else diffClr,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                        if (chart.notes != null) {
-                            Text(
-                                text = "${chart.notes} Notes",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (scored != null) {
-                    val relTime = remember(scored.date) { PttCalculator.formatRelativeTime(scored.date) }
-                    Surface(
-                        color = colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = PttCalculator.formatScore(scored.score),
-                                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Surface(
-                                        color = colorScheme.secondaryContainer,
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Text(
-                                            text = if (entry.isTheoretical) "PM 理论值" else entry.effectiveGrade,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = colorScheme.onSecondaryContainer,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                    Surface(
-                                        color = colorScheme.primaryContainer,
-                                        shape = RoundedCornerShape(6.dp)
-                                    ) {
-                                        Text(
-                                            text = scored.clearStatus.shortLabel,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "单曲 PTT: ${PttCalculator.floorTruncate(scored.playPotential, 4)}",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = colorScheme.primary
-                                )
-                                if (relTime.isNotEmpty()) {
-                                    Text(
-                                        text = "$relTime 前",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-
-                            Text(
-                                text = buildAnnotatedString {
-                                    withStyle(SpanStyle(color = arcColors.pure, fontWeight = FontWeight.SemiBold)) {
-                                        append("P: ${scored.perfect} (+${scored.shinyPerfect})")
-                                    }
-                                    append("   ")
-                                    withStyle(SpanStyle(color = arcColors.far, fontWeight = FontWeight.SemiBold)) {
-                                        append("F: ${scored.far}")
-                                    }
-                                    append("   ")
-                                    withStyle(SpanStyle(color = arcColors.lost, fontWeight = FontWeight.SemiBold)) {
-                                        append("L: ${scored.lost}")
-                                    }
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
-                            )
-                        }
-                    }
-
-                    val milestoneHint = when {
-                        entry.isTheoretical -> "已达成最高理论值 (MAX)"
-                        entry.isPm && scored.perfect > 0 -> "距离理论值还差 ${scored.perfect - scored.shinyPerfect} 个大 P"
-                        scored.score >= 9_900_000 -> "距离 PM (10'000'000) 还差 ${10_000_000 - scored.score} 分"
-                        scored.score >= 9_800_000 -> "距离 EX+ (9'900'000) 还差 ${9_900_000 - scored.score} 分"
-                        else -> "距离 EX (9'800'000) 还差 ${9_800_000 - scored.score} 分"
-                    }
-                    Text(
-                        text = milestoneHint,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Surface(
-                        color = colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(
-                            text = if (hasScores) "当前 ST3 存档中暂无此谱面游玩记录。" else "尚未加载 ST3 存档，载入后将自动填入成绩。",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp)
-                        )
-                    }
-                }
-
-                // Target PTT reference (especially useful for unplayed or pushing)
-                val targetScores = listOf(
-                    "EX (9.8M)" to 9_800_000,
-                    "EX+ (9.9M)" to 9_900_000,
-                    "PM (10M)" to 10_000_000
-                ).filter { (_, target) -> scored == null || scored.score < target }
-
-                if (targetScores.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "目标单曲 PTT 参考（按通关计）：",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        targetScores.forEach { (label, targetScore) ->
-                            val targetPtt = PttCalculator.calculatePlayPotential(
-                                score = targetScore,
-                                constant = chart.constant,
-                                isClear = true
-                            )
-                            val impact = if (hasScores) onSimulateTargetImpact(chart, targetScore) else null
-                            val impactText = if (impact != null && impact.delta > 0.00001) {
-                                String.format(Locale.US, " (总PTT %+.3f)", impact.delta)
-                            } else {
-                                ""
-                            }
-                            Text(
-                                text = "• $label → ${PttCalculator.floorTruncate(targetPtt, 4)}$impactText",
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                color = colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
-        }
-    )
 }
 
 @Composable
