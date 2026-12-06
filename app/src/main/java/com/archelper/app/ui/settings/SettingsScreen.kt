@@ -185,7 +185,7 @@ fun SettingsScreen(
                     color = colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "数据来源：SmartRTE/SmartRTE.github.io (songlist + constants.json + chartmeta.json)",
+                    "数据来源：SmartRTE/SmartRTE.github.io",
                     style = MaterialTheme.typography.bodySmall,
                     color = colorScheme.onSurfaceVariant
                 )

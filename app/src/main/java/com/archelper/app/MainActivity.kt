@@ -185,7 +185,7 @@ private fun ArcHelperApp(
             CenterAlignedTopAppBar(
                 title = {
                     Text(
-                        text = "ArcHelper · ${activeTab.title}",
+                        text = activeTab.title,
                         fontWeight = FontWeight.Bold
                     )
                 },
