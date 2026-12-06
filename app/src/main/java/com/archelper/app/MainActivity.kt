@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,6 +46,7 @@ import com.archelper.app.core.data.ThemeMode
 import com.archelper.app.ui.MainTab
 import com.archelper.app.ui.MainViewModel
 import com.archelper.app.ui.b50.B50Screen
+import com.archelper.app.ui.completion.CompletionScreen
 import com.archelper.app.ui.ocr.OcrScreen
 import com.archelper.app.ui.settings.SettingsScreen
 import com.archelper.app.ui.theme.ArcHelperTheme
@@ -86,7 +88,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 ArcHelperApp(
                     viewModel = viewModel,
-                    onShareImageUri = { uri -> sharePngReport(uri) }
+                    onShareImageUri = { uri, title -> sharePngReport(uri, title) }
                 )
             }
         }
@@ -116,13 +118,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun sharePngReport(uri: Uri) {
+    private fun sharePngReport(uri: Uri, chooserTitle: String) {
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        startActivity(Intent.createChooser(shareIntent, "分享 Arcaea B50 报告"))
+        startActivity(Intent.createChooser(shareIntent, chooserTitle))
     }
 }
 
@@ -130,10 +132,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ArcHelperApp(
     viewModel: MainViewModel,
-    onShareImageUri: (Uri) -> Unit
+    onShareImageUri: (Uri, String) -> Unit
 ) {
     val activeTab by viewModel.activeTab.collectAsState()
     val b50State by viewModel.b50State.collectAsState()
+    val completionState by viewModel.completionState.collectAsState()
     val ocrState by viewModel.ocrState.collectAsState()
     val settingsState by viewModel.settingsState.collectAsState()
     val context = LocalContext.current
@@ -143,6 +146,14 @@ private fun ArcHelperApp(
         if (!message.isNullOrBlank()) {
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             viewModel.clearB50StatusMessage()
+        }
+    }
+
+    LaunchedEffect(completionState.statusMessage) {
+        val message = completionState.statusMessage
+        if (!message.isNullOrBlank()) {
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            viewModel.clearCompletionStatusMessage()
         }
     }
 
@@ -214,10 +225,37 @@ private fun ArcHelperApp(
                         state = b50State,
                         onExtractRoot = { viewModel.extractSt3ViaRoot() },
                         onPickSt3File = { st3Picker.launch(arrayOf("*/*")) },
-                        onExportReport = { viewModel.exportB50Report(onShareImageUri) },
+                        onExportReport = {
+                            viewModel.exportB50Report { uri ->
+                                onShareImageUri(uri, "分享 Arcaea B50 报告")
+                            }
+                        },
                         onFilterChange = { viewModel.setB50Filter(it) },
                         onSearchChange = { viewModel.setB50Search(it) },
                         onDismissMessages = { viewModel.clearB50Messages() }
+                    )
+                    MainTab.COMPLETION -> CompletionScreen(
+                        state = completionState,
+                        isLoadingSt3 = b50State.isLoading,
+                        chartDbVersion = settingsState.chartDbVersion,
+                        onExtractRoot = { viewModel.extractSt3ViaRoot() },
+                        onPickSt3File = { st3Picker.launch(arrayOf("*/*")) },
+                        onExportCompletion = {
+                            viewModel.exportCompletionReport { uri ->
+                                onShareImageUri(uri, "分享 Arcaea 完成表")
+                            }
+                        },
+                        onRangeChange = { upper, lower -> viewModel.setCompletionRange(upper, lower) },
+                        onToggleHideUnplayed = { viewModel.toggleCompletionHideUnplayed() },
+                        onDifficultyFilterChange = { viewModel.setCompletionDifficultyFilter(it) },
+                        onSortModeChange = { viewModel.setCompletionSortMode(it) },
+                        onSearchChange = { viewModel.setCompletionSearch(it) },
+                        onToggleSectionCollapsed = { viewModel.toggleCompletionSectionCollapsed(it) },
+                        onSetAllCollapsed = { viewModel.setAllCompletionSectionsCollapsed(it) },
+                        onDismissError = { viewModel.clearCompletionMessages() },
+                        onSimulateTargetImpact = { chart, target ->
+                            viewModel.simulateChartTargetImpact(chart, target)
+                        }
                     )
                     MainTab.OCR -> OcrScreen(
                         state = ocrState,
@@ -244,6 +282,7 @@ private fun ArcHelperApp(
 
 private fun tabIcon(tab: MainTab) = when (tab) {
     MainTab.B50 -> Icons.Default.Assessment
+    MainTab.COMPLETION -> Icons.Default.GridView
     MainTab.OCR -> Icons.Default.DocumentScanner
     MainTab.SETTINGS -> Icons.Default.Settings
 }

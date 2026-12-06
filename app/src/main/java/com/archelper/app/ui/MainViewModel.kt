@@ -5,17 +5,22 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.archelper.app.core.completion.CompletionCalculator
 import com.archelper.app.core.data.ChartRepository
 import com.archelper.app.core.data.SettingsStore
 import com.archelper.app.core.data.ThemeMode
+import com.archelper.app.core.model.B50Impact
 import com.archelper.app.core.model.B50Report
 import com.archelper.app.core.model.ChartRecord
+import com.archelper.app.core.model.CompletionReport
+import com.archelper.app.core.model.CompletionSortMode
 import com.archelper.app.core.model.OcrAnalysisResult
 import com.archelper.app.core.ptt.PttCalculator
 import com.archelper.app.ocr.ArcaeaOcrParser
 import com.archelper.app.ocr.DeepSeekOcrClient
 import com.archelper.app.ocr.SongMatcher
 import com.archelper.app.st3.B50ImageExporter
+import com.archelper.app.st3.CompletionImageExporter
 import com.archelper.app.st3.ExportedB50Image
 import com.archelper.app.st3.RootCheckResult
 import com.archelper.app.st3.RootSt3Extractor
@@ -32,6 +37,7 @@ import java.io.File
 
 enum class MainTab(val title: String) {
     B50("B50 报告"),
+    COMPLETION("完成表"),
     OCR("截图算分"),
     SETTINGS("设置")
 }
@@ -62,6 +68,20 @@ data class OcrUiState(
     val errorMessage: String? = null
 )
 
+data class CompletionUiState(
+    val isExporting: Boolean = false,
+    val report: CompletionReport? = null,
+    val upperTenths: Int = CompletionCalculator.DEFAULT_UPPER_TENTHS,
+    val lowerTenths: Int = CompletionCalculator.DEFAULT_LOWER_TENTHS,
+    val hideUnplayed: Boolean = false,
+    val difficultyFilter: String? = null,
+    val sortMode: CompletionSortMode = CompletionSortMode.SCORE_DESC,
+    val searchQuery: String = "",
+    val collapsedConstants: Set<Int> = emptySet(),
+    val statusMessage: String? = null,
+    val errorMessage: String? = null
+)
+
 data class SettingsUiState(
     val deepSeekApiKey: String = "",
     val arcaeaPackage: String = SettingsStore.DEFAULT_ARCAEA_PKG,
@@ -89,6 +109,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _b50State = MutableStateFlow(B50UiState(lastImportedAt = settings.lastSt3ImportMillis))
     val b50State: StateFlow<B50UiState> = _b50State.asStateFlow()
 
+    private val _completionState = MutableStateFlow(
+        CompletionUiState(
+            upperTenths = settings.completionUpperTenths,
+            lowerTenths = settings.completionLowerTenths,
+            hideUnplayed = settings.completionHideUnplayed
+        )
+    )
+    val completionState: StateFlow<CompletionUiState> = _completionState.asStateFlow()
+
     private val _ocrState = MutableStateFlow(OcrUiState())
     val ocrState: StateFlow<OcrUiState> = _ocrState.asStateFlow()
 
@@ -114,6 +143,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     chartCount = chartRepo.allCharts().size
                 )
             }
+            rebuildCompletionReport()
             // Auto-load previously extracted local snapshot if present
             val cachedSnap = RootSt3Extractor.snapshotFile(ctx)
             if (cachedSnap.exists() && RootSt3Extractor.isValidSqliteFile(cachedSnap)) {
@@ -140,6 +170,121 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearB50StatusMessage() {
         _b50State.update { it.copy(statusMessage = null) }
+    }
+
+    fun setCompletionRange(upperTenths: Int, lowerTenths: Int) {
+        val normUpper = maxOf(upperTenths, lowerTenths)
+        val normLower = minOf(upperTenths, lowerTenths)
+        settings.completionUpperTenths = normUpper
+        settings.completionLowerTenths = normLower
+        _completionState.update {
+            it.copy(upperTenths = normUpper, lowerTenths = normLower)
+        }
+        rebuildCompletionReport()
+    }
+
+    fun toggleCompletionHideUnplayed() {
+        val next = !_completionState.value.hideUnplayed
+        settings.completionHideUnplayed = next
+        _completionState.update { it.copy(hideUnplayed = next) }
+        rebuildCompletionReport()
+    }
+
+    fun setCompletionDifficultyFilter(diff: String?) {
+        _completionState.update { it.copy(difficultyFilter = diff) }
+        rebuildCompletionReport()
+    }
+
+    fun setCompletionSortMode(mode: CompletionSortMode) {
+        _completionState.update { it.copy(sortMode = mode) }
+        rebuildCompletionReport()
+    }
+
+    fun setCompletionSearch(query: String) {
+        _completionState.update { it.copy(searchQuery = query) }
+        rebuildCompletionReport()
+    }
+
+    fun toggleCompletionSectionCollapsed(constantTenths: Int) {
+        _completionState.update { st ->
+            val updated = st.collapsedConstants.toMutableSet()
+            if (!updated.add(constantTenths)) {
+                updated.remove(constantTenths)
+            }
+            st.copy(collapsedConstants = updated)
+        }
+    }
+
+    fun setAllCompletionSectionsCollapsed(collapsed: Boolean) {
+        _completionState.update { st ->
+            val newSet = if (collapsed) {
+                st.report?.sections?.map { it.constantTenths }?.toSet().orEmpty()
+            } else {
+                emptySet()
+            }
+            st.copy(collapsedConstants = newSet)
+        }
+    }
+
+    fun clearCompletionMessages() {
+        _completionState.update { it.copy(statusMessage = null, errorMessage = null) }
+    }
+
+    fun clearCompletionStatusMessage() {
+        _completionState.update { it.copy(statusMessage = null) }
+    }
+
+    fun simulateChartTargetImpact(chart: ChartRecord, targetScore: Int): B50Impact? {
+        val ptt = PttCalculator.calculatePlayPotential(targetScore, chart.constant, isClear = true)
+        return PttCalculator.simulateB50Impact(_b50State.value.report, chart, ptt, targetScore)
+    }
+
+    fun exportCompletionReport(onShareReady: (Uri) -> Unit) {
+        val report = _completionState.value.report ?: return
+        viewModelScope.launch {
+            _completionState.update { it.copy(isExporting = true, statusMessage = null, errorMessage = null) }
+            runCatching {
+                CompletionImageExporter.exportCompletionPng(
+                    context = ctx,
+                    report = report,
+                    chartDbVersion = chartRepo.version(),
+                    themeMode = settings.themeMode,
+                    dynamicColor = settings.dynamicColorEnabled
+                )
+            }.onSuccess { exported ->
+                val savedText = if (exported.gallerySaved) "并已保存到相册 Pictures/ArcHelper" else ""
+                _completionState.update {
+                    it.copy(
+                        isExporting = false,
+                        statusMessage = "已生成完成表图片$savedText"
+                    )
+                }
+                onShareReady(exported.shareUri)
+            }.onFailure { err ->
+                _completionState.update {
+                    it.copy(
+                        isExporting = false,
+                        errorMessage = "导出完成表失败：${err.message ?: err.javaClass.simpleName}"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun rebuildCompletionReport() {
+        if (!chartRepo.isLoaded()) return
+        val cur = _completionState.value
+        val rebuilt = CompletionCalculator.buildReport(
+            allCharts = chartRepo.allCharts(),
+            b50Report = _b50State.value.report,
+            upperTenths = cur.upperTenths,
+            lowerTenths = cur.lowerTenths,
+            hideUnplayed = cur.hideUnplayed,
+            difficultyFilter = cur.difficultyFilter,
+            searchQuery = cur.searchQuery,
+            sortMode = cur.sortMode
+        )
+        _completionState.update { it.copy(report = rebuilt) }
     }
 
     fun extractSt3ViaRoot() {
@@ -210,6 +355,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     errorDetail = null
                 )
             }
+            rebuildCompletionReport()
             refreshOcrB50Impact()
         }.onFailure { err ->
             _b50State.update {
@@ -449,6 +595,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         chartCount = count,
                         message = "定数表已更新至 v$ver（共 $count 张谱面）"
                     )
+                }
+                val cachedSnap = RootSt3Extractor.snapshotFile(ctx)
+                if (cachedSnap.exists() && RootSt3Extractor.isValidSqliteFile(cachedSnap)) {
+                    loadSnapshot(cachedSnap, statusPrefix = "已按新定数表重算 ST3 存档")
+                } else {
+                    rebuildCompletionReport()
                 }
             }.onFailure { err ->
                 _settingsState.update {

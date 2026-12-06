@@ -1,89 +1,34 @@
 package com.archelper.app.st3
 
-import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
-import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
-import androidx.core.content.FileProvider
 import com.archelper.app.core.data.ThemeMode
 import com.archelper.app.core.model.B50Report
-import com.archelper.app.core.model.ChartRecord
 import com.archelper.app.core.model.ScoredChart
 import com.archelper.app.core.ptt.PttCalculator
 import com.archelper.app.ui.theme.difficultyColor
-import com.archelper.app.ui.theme.isDarkThemeActive
-import com.archelper.app.ui.theme.resolveColorScheme
-import com.archelper.app.ui.theme.resolveExtraColors
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
 
-data class ExportedB50Image(
-    val shareUri: Uri,
-    val cacheFile: File,
-    val gallerySaved: Boolean
-)
-
-private data class ExportPalette(
-    val isDark: Boolean,
-    val bgStart: Int,
-    val bgEnd: Int,
-    val headerStart: Int,
-    val headerEnd: Int,
-    val headerBorder: Int,
-    val headerTileBg: Int,
-    val primary: Int,
-    val onPrimary: Int,
-    val onPrimaryContainer: Int,
-    val onSurface: Int,
-    val onSurfaceVariant: Int,
-    val cardSurface: Int,
-    val b10CardSurface: Int,
-    val cardBorder: Int,
-    val b10CardBorder: Int,
-    val cardShadow: Int,
-    val jacketPlaceholder: Int,
-    val dividerLine: Int,
-    val pureColor: Int,
-    val farColor: Int,
-    val lostColor: Int
-)
+typealias ExportedB50Image = ExportedImage
 
 object B50ImageExporter {
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(6, TimeUnit.SECONDS)
-        .build()
-
-    private val mediumTypeface: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-    private val regularTypeface: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-    private val boldTypeface: Typeface = Typeface.create("sans-serif", Typeface.BOLD)
+    private val mediumTypeface get() = ImageExportSupport.mediumTypeface
+    private val regularTypeface get() = ImageExportSupport.regularTypeface
+    private val boldTypeface get() = ImageExportSupport.boldTypeface
 
     suspend fun exportReportPng(
         context: Context,
@@ -92,116 +37,17 @@ object B50ImageExporter {
         themeMode: ThemeMode = ThemeMode.SYSTEM,
         dynamicColor: Boolean = true
     ): ExportedB50Image = withContext(Dispatchers.IO) {
-        val jackets = fetchJackets(report.best50)
-        val palette = buildPalette(context, themeMode, dynamicColor)
+        val jacketFiles = ImageExportSupport.cacheJacketsToDisk(context, report.best50.map { it.chart })
+        val jackets = jacketFiles.mapValues { (_, file) ->
+            ImageExportSupport.decodeSampledBitmap(file, 160)
+        }
+        val palette = ImageExportSupport.buildPalette(context, themeMode, dynamicColor)
         val bitmap = renderReportBitmap(report, chartDbVersion, jackets, palette)
         jackets.values.forEach { it?.recycle() }
 
-        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val file = File(exportsDir, "ArcHelper_B50_$stamp.png")
-        file.outputStream().use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            out.flush()
-        }
-
-        val gallerySaved = saveToGallery(context, bitmap, "ArcHelper_B50_$stamp.png")
+        val exported = ImageExportSupport.publishBitmap(context, bitmap, "ArcHelper_B50")
         bitmap.recycle()
-
-        val shareUri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
-        )
-        ExportedB50Image(shareUri = shareUri, cacheFile = file, gallerySaved = gallerySaved)
-    }
-
-    private fun buildPalette(
-        context: Context,
-        themeMode: ThemeMode,
-        dynamicColor: Boolean
-    ): ExportPalette {
-        val isDark = isDarkThemeActive(context, themeMode)
-        val scheme = resolveColorScheme(context, isDark, dynamicColor)
-        val extra = resolveExtraColors(isDark)
-        val bg = scheme.background
-        return ExportPalette(
-            isDark = isDark,
-            bgStart = scheme.background.toArgb(),
-            bgEnd = scheme.surfaceContainer.toArgb(),
-            headerStart = scheme.primaryContainer.toArgb(),
-            headerEnd = scheme.secondaryContainer.toArgb(),
-            headerBorder = scheme.primary.copy(alpha = 0.28f).compositeOver(bg).toArgb(),
-            headerTileBg = scheme.surface.copy(alpha = if (isDark) 0.58f else 0.80f)
-                .compositeOver(scheme.primaryContainer).toArgb(),
-            primary = scheme.primary.toArgb(),
-            onPrimary = scheme.onPrimary.toArgb(),
-            onPrimaryContainer = scheme.onPrimaryContainer.toArgb(),
-            onSurface = scheme.onSurface.toArgb(),
-            onSurfaceVariant = scheme.onSurfaceVariant.toArgb(),
-            cardSurface = scheme.surfaceContainerLowest.toArgb(),
-            b10CardSurface = scheme.primaryContainer.copy(alpha = if (isDark) 0.36f else 0.26f)
-                .compositeOver(scheme.surfaceContainerLowest).toArgb(),
-            cardBorder = scheme.outlineVariant.copy(alpha = 0.65f).compositeOver(bg).toArgb(),
-            b10CardBorder = scheme.primary.copy(alpha = 0.55f).compositeOver(bg).toArgb(),
-            cardShadow = if (isDark) Color.argb(72, 0, 0, 0) else Color.argb(24, 20, 24, 38),
-            jacketPlaceholder = scheme.surfaceContainerHigh.toArgb(),
-            dividerLine = scheme.outlineVariant.copy(alpha = 0.65f).compositeOver(bg).toArgb(),
-            pureColor = extra.pure.toArgb(),
-            farColor = extra.far.toArgb(),
-            lostColor = extra.lost.toArgb()
-        )
-    }
-
-    private suspend fun fetchJackets(items: List<ScoredChart>): Map<String, Bitmap?> = coroutineScope {
-        items.distinctBy { it.chart.jacketFileName }
-            .map { item ->
-                async(Dispatchers.IO) {
-                    item.chart.jacketFileName to downloadJacketBitmap(item.chart)
-                }
-            }
-            .awaitAll()
-            .toMap()
-    }
-
-    private fun downloadJacketBitmap(chart: ChartRecord): Bitmap? {
-        for (url in listOf(chart.jacketUrl, chart.jacketFallbackUrl)) {
-            val bmp = runCatching {
-                val req = Request.Builder().url(url).build()
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use null
-                    val bytes = resp.body?.bytes() ?: return@use null
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                }
-            }.getOrNull()
-            if (bmp != null) return bmp
-        }
-        return null
-    }
-
-    private fun saveToGallery(context: Context, bitmap: Bitmap, filename: String): Boolean {
-        return runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, filename)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/ArcHelper")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
-                val resolver = context.contentResolver
-                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: return false
-                resolver.openOutputStream(uri)?.use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                }
-                values.clear()
-                values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
-                true
-            } else {
-                false
-            }
-        }.getOrDefault(false)
+        exported
     }
 
     private fun renderReportBitmap(
@@ -602,7 +448,7 @@ object B50ImageExporter {
         val rankW = rankPaint.measureText(rankStr)
         val titleStartX = x + 13f
         val availTitleW = (rightEdge - titleStartX - rankW - 10f).coerceAtLeast(40f)
-        val title = ellipsize(item.chart.displayTitle, titlePaint, availTitleW)
+        val title = ImageExportSupport.ellipsize(item.chart.displayTitle, titlePaint, availTitleW)
 
         canvas.drawText(title, titleStartX, rect.top + 36f, titlePaint)
         canvas.drawText(rankStr, rightEdge - rankW, rect.top + 36f, rankPaint)
@@ -637,14 +483,5 @@ object B50ImageExporter {
         if (relTime.isNotEmpty()) {
             canvas.drawText(relTime, rightEdge - timeW, rect.top + 138f, timePaint)
         }
-    }
-
-    private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String {
-        if (paint.measureText(text) <= maxWidth) return text
-        var end = text.length
-        while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) {
-            end--
-        }
-        return text.substring(0, end) + "…"
     }
 }

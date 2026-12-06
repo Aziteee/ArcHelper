@@ -52,6 +52,24 @@ class SettingsStore(context: Context) {
             prefs.edit().putBoolean(KEY_DYNAMIC_COLOR, value).apply()
         }
 
+    var completionUpperTenths: Int
+        get() = prefs.getInt(KEY_COMPLETION_UPPER, 120)
+        set(value) {
+            prefs.edit().putInt(KEY_COMPLETION_UPPER, value).apply()
+        }
+
+    var completionLowerTenths: Int
+        get() = prefs.getInt(KEY_COMPLETION_LOWER, 90)
+        set(value) {
+            prefs.edit().putInt(KEY_COMPLETION_LOWER, value).apply()
+        }
+
+    var completionHideUnplayed: Boolean
+        get() = prefs.getBoolean(KEY_COMPLETION_HIDE_UNPLAYED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_COMPLETION_HIDE_UNPLAYED, value).apply()
+        }
+
     companion object {
         const val DEFAULT_ARCAEA_PKG = "moe.low.arc"
         private const val KEY_DEEPSEEK_API = "deepseek_api_key"
@@ -59,5 +77,8 @@ class SettingsStore(context: Context) {
         private const val KEY_LAST_ST3_IMPORT = "last_st3_import_ms"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color"
+        private const val KEY_COMPLETION_UPPER = "completion_upper_tenths"
+        private const val KEY_COMPLETION_LOWER = "completion_lower_tenths"
+        private const val KEY_COMPLETION_HIDE_UNPLAYED = "completion_hide_unplayed"
     }
 }

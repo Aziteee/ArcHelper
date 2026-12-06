@@ -175,3 +175,84 @@ data class OcrAnalysisResult(
     val grade: String,
     val b50Impact: B50Impact?
 )
+
+enum class CompletionSortMode(val label: String) {
+    SCORE_DESC("成绩优先"),
+    SONG_ORDER("曲目序"),
+    UNPLAYED_FIRST("未打优先")
+}
+
+data class CompletionEntry(
+    val chart: ChartRecord,
+    val scored: ScoredChart?
+) {
+    val hasRecord: Boolean get() = scored != null
+
+    val isPm: Boolean
+        get() = scored != null &&
+            (scored.clearStatus == ClearStatus.PURE_MEMORY ||
+                scored.score >= 10_000_000 ||
+                scored.grade == "PM")
+
+    val isTheoretical: Boolean
+        get() = isPm && scored != null && scored.perfect > 0 && scored.shinyPerfect == scored.perfect
+
+    val isFullRecall: Boolean
+        get() = scored != null && scored.clearStatus == ClearStatus.FULL_RECALL
+
+    val isCleared: Boolean
+        get() = scored != null && scored.clearStatus.isCleared
+
+    val effectiveGrade: String
+        get() = when {
+            scored == null -> "--"
+            isPm -> "PM"
+            else -> scored.grade
+        }
+}
+
+data class CompletionStats(
+    val totalCount: Int = 0,
+    val playedCount: Int = 0,
+    val clearedCount: Int = 0,
+    val theoreticalCount: Int = 0,
+    val pmCount: Int = 0,
+    val frCount: Int = 0,
+    val exPlusCount: Int = 0,
+    val exCount: Int = 0,
+    val aaCount: Int = 0,
+    val aCount: Int = 0,
+    val bCount: Int = 0,
+    val cCount: Int = 0,
+    val dCount: Int = 0,
+    val unplayedCount: Int = 0
+) {
+    val completionRatio: Float
+        get() = if (totalCount > 0) playedCount.toFloat() / totalCount else 0f
+
+    val clearRatio: Float
+        get() = if (totalCount > 0) clearedCount.toFloat() / totalCount else 0f
+
+    val exPlusOrAboveCount: Int
+        get() = pmCount + exPlusCount
+}
+
+data class ConstantSection(
+    val constantTenths: Int,
+    val constantLabel: String,
+    val levelLabel: String,
+    val stats: CompletionStats,
+    val visibleEntries: List<CompletionEntry>
+)
+
+data class CompletionReport(
+    val sections: List<ConstantSection>,
+    val overallStats: CompletionStats,
+    val rangeUpperTenths: Int,
+    val rangeLowerTenths: Int,
+    val availableConstantsTenths: List<Int>,
+    val totalMatchingCharts: Int,
+    val totalVisibleCharts: Int,
+    val hasScores: Boolean,
+    val generatedAtMillis: Long = System.currentTimeMillis()
+)
