@@ -1,0 +1,14 @@
+deepseek key.txt
+st3
+Notes_20261115_150428.jpg
+local.properties
+.gradle/
+build/
+app/build/
+.idea/
+*.iml
+*.apk
+*.aab
+*.ap_
+captures/
+.cxx/

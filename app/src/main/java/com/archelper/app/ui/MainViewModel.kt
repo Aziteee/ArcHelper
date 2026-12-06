@@ -1,0 +1,462 @@
+package com.archelper.app.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.archelper.app.core.data.ChartRepository
+import com.archelper.app.core.data.SettingsStore
+import com.archelper.app.core.model.B50Report
+import com.archelper.app.core.model.ChartRecord
+import com.archelper.app.core.model.OcrAnalysisResult
+import com.archelper.app.core.ptt.PttCalculator
+import com.archelper.app.ocr.ArcaeaOcrParser
+import com.archelper.app.ocr.DeepSeekOcrClient
+import com.archelper.app.ocr.SongMatcher
+import com.archelper.app.st3.B50ImageExporter
+import com.archelper.app.st3.ExportedB50Image
+import com.archelper.app.st3.RootCheckResult
+import com.archelper.app.st3.RootSt3Extractor
+import com.archelper.app.st3.St3DatabaseReader
+import com.archelper.app.st3.St3ExtractResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+enum class MainTab(val title: String) {
+    B50("B50 报告"),
+    OCR("截图算分"),
+    SETTINGS("设置")
+}
+
+enum class B50Filter(val label: String) {
+    BEST50("Best 50"),
+    OVERFLOW("溢出 B51-60"),
+    ALL("全部成绩")
+}
+
+data class B50UiState(
+    val isLoading: Boolean = false,
+    val isExporting: Boolean = false,
+    val report: B50Report? = null,
+    val filter: B50Filter = B50Filter.BEST50,
+    val searchQuery: String = "",
+    val statusMessage: String? = null,
+    val errorTitle: String? = null,
+    val errorDetail: String? = null,
+    val lastImportedAt: Long = 0L,
+    val lastExport: ExportedB50Image? = null
+)
+
+data class OcrUiState(
+    val isProcessing: Boolean = false,
+    val cachedImagePath: String? = null,
+    val result: OcrAnalysisResult? = null,
+    val errorMessage: String? = null
+)
+
+data class SettingsUiState(
+    val deepSeekApiKey: String = "",
+    val arcaeaPackage: String = SettingsStore.DEFAULT_ARCAEA_PKG,
+    val chartDbVersion: String = "",
+    val chartDbUpdatedAt: String = "",
+    val chartCount: Int = 0,
+    val isUpdatingDb: Boolean = false,
+    val isCheckingRoot: Boolean = false,
+    val rootCheck: RootCheckResult? = null,
+    val message: String? = null
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val ctx = application.applicationContext
+    private val settings = SettingsStore(ctx)
+    private val chartRepo = ChartRepository(ctx)
+    private val ocrClient = DeepSeekOcrClient()
+
+    private val _activeTab = MutableStateFlow(MainTab.B50)
+    val activeTab: StateFlow<MainTab> = _activeTab.asStateFlow()
+
+    private val _b50State = MutableStateFlow(B50UiState(lastImportedAt = settings.lastSt3ImportMillis))
+    val b50State: StateFlow<B50UiState> = _b50State.asStateFlow()
+
+    private val _ocrState = MutableStateFlow(OcrUiState())
+    val ocrState: StateFlow<OcrUiState> = _ocrState.asStateFlow()
+
+    private val _settingsState = MutableStateFlow(
+        SettingsUiState(
+            deepSeekApiKey = settings.deepSeekApiKey,
+            arcaeaPackage = settings.arcaeaPackage
+        )
+    )
+    val settingsState: StateFlow<SettingsUiState> = _settingsState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                chartRepo.ensureLoaded()
+            }
+            _settingsState.update {
+                it.copy(
+                    chartDbVersion = chartRepo.version(),
+                    chartDbUpdatedAt = chartRepo.updatedAt(),
+                    chartCount = chartRepo.allCharts().size
+                )
+            }
+            // Auto-load previously extracted local snapshot if present
+            val cachedSnap = RootSt3Extractor.snapshotFile(ctx)
+            if (cachedSnap.exists() && RootSt3Extractor.isValidSqliteFile(cachedSnap)) {
+                loadSnapshot(cachedSnap, statusPrefix = "已加载本地缓存 ST3 存档")
+            }
+        }
+    }
+
+    fun selectTab(tab: MainTab) {
+        _activeTab.value = tab
+    }
+
+    fun setB50Filter(filter: B50Filter) {
+        _b50State.update { it.copy(filter = filter) }
+    }
+
+    fun setB50Search(query: String) {
+        _b50State.update { it.copy(searchQuery = query) }
+    }
+
+    fun clearB50Messages() {
+        _b50State.update { it.copy(statusMessage = null, errorTitle = null, errorDetail = null) }
+    }
+
+    fun extractSt3ViaRoot() {
+        viewModelScope.launch {
+            _b50State.update {
+                it.copy(isLoading = true, errorTitle = null, errorDetail = null, statusMessage = null)
+            }
+            chartRepo.ensureLoaded()
+            when (val res = RootSt3Extractor.extractFromRoot(ctx, settings.arcaeaPackage)) {
+                is St3ExtractResult.Success -> {
+                    val now = System.currentTimeMillis()
+                    settings.lastSt3ImportMillis = now
+                    loadSnapshot(res.snapshotFile, "已通过 Root 只读镜像提取 ST3 (${res.bytes / 1024} KB)")
+                }
+                is St3ExtractResult.Failure -> {
+                    _b50State.update {
+                        it.copy(
+                            isLoading = false,
+                            errorTitle = res.title,
+                            errorDetail = res.detail
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun importSt3FromUri(uri: Uri) {
+        viewModelScope.launch {
+            _b50State.update {
+                it.copy(isLoading = true, errorTitle = null, errorDetail = null, statusMessage = null)
+            }
+            chartRepo.ensureLoaded()
+            when (val res = RootSt3Extractor.importFromUri(ctx, uri)) {
+                is St3ExtractResult.Success -> {
+                    val now = System.currentTimeMillis()
+                    settings.lastSt3ImportMillis = now
+                    loadSnapshot(res.snapshotFile, "已导入 ST3 文件 (${res.bytes / 1024} KB)")
+                }
+                is St3ExtractResult.Failure -> {
+                    _b50State.update {
+                        it.copy(
+                            isLoading = false,
+                            errorTitle = res.title,
+                            errorDetail = res.detail
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun loadSnapshot(dbFile: File, statusPrefix: String) {
+        runCatching {
+            withContext(Dispatchers.IO) { chartRepo.ensureLoaded() }
+            val rows = St3DatabaseReader.readScores(dbFile)
+            PttCalculator.buildB50Report(rows) { songId, rc ->
+                chartRepo.findChart(songId, rc)
+            }
+        }.onSuccess { report ->
+            _b50State.update {
+                it.copy(
+                    isLoading = false,
+                    report = report,
+                    lastImportedAt = settings.lastSt3ImportMillis,
+                    statusMessage = "$statusPrefix · 共解析 ${report.totalCount} 条成绩",
+                    errorTitle = null,
+                    errorDetail = null
+                )
+            }
+            refreshOcrB50Impact()
+        }.onFailure { err ->
+            _b50State.update {
+                it.copy(
+                    isLoading = false,
+                    errorTitle = "解析 ST3 数据库失败",
+                    errorDetail = err.message ?: err.javaClass.simpleName
+                )
+            }
+        }
+    }
+
+    fun exportB50Report(onShareReady: (Uri) -> Unit) {
+        val report = _b50State.value.report ?: return
+        viewModelScope.launch {
+            _b50State.update { it.copy(isExporting = true, statusMessage = null) }
+            runCatching {
+                B50ImageExporter.exportReportPng(ctx, report, chartRepo.version())
+            }.onSuccess { exported ->
+                val savedText = if (exported.gallerySaved) "并已保存到相册 Pictures/ArcHelper" else ""
+                _b50State.update {
+                    it.copy(
+                        isExporting = false,
+                        lastExport = exported,
+                        statusMessage = "已生成 B50 报告图$savedText"
+                    )
+                }
+                onShareReady(exported.shareUri)
+            }.onFailure { err ->
+                _b50State.update {
+                    it.copy(
+                        isExporting = false,
+                        errorTitle = "导出图片失败",
+                        errorDetail = err.message ?: err.javaClass.simpleName
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Immediately copies the incoming shared/picked URI into app cache so temporary URI
+     * permissions do not expire across lifecycle or coroutine suspension.
+     */
+    fun onImageSelectedOrShared(uri: Uri, switchToOcrTab: Boolean = true) {
+        if (switchToOcrTab) {
+            _activeTab.value = MainTab.OCR
+        }
+        viewModelScope.launch {
+            _ocrState.update { it.copy(isProcessing = true, errorMessage = null) }
+            val cachedFile = withContext(Dispatchers.IO) {
+                copyImageToCache(uri)
+            }
+            if (cachedFile == null) {
+                _ocrState.update {
+                    it.copy(
+                        isProcessing = false,
+                        errorMessage = "无法读取分享的图片，请重试或从相册重新选择。"
+                    )
+                }
+                return@launch
+            }
+            _ocrState.update { it.copy(cachedImagePath = cachedFile.absolutePath) }
+            runOcrOnCachedFile(cachedFile)
+        }
+    }
+
+    fun retryLastOcr() {
+        val path = _ocrState.value.cachedImagePath ?: return
+        val file = File(path)
+        if (!file.exists()) return
+        viewModelScope.launch {
+            _ocrState.update { it.copy(isProcessing = true, errorMessage = null) }
+            runOcrOnCachedFile(file)
+        }
+    }
+
+    private suspend fun runOcrOnCachedFile(file: File) {
+        withContext(Dispatchers.IO) { chartRepo.ensureLoaded() }
+        val apiKey = settings.deepSeekApiKey
+        val bytes = withContext(Dispatchers.IO) { file.readBytes() }
+
+        val ocrRes = ocrClient.recognizeFile(bytes, file.name, apiKey)
+        ocrRes.onSuccess { rawText ->
+            val parsed = ArcaeaOcrParser.parse(rawText)
+            val candidates = SongMatcher.match(parsed, chartRepo.allCharts(), limit = 5)
+            val selectedChart = candidates.firstOrNull()?.chart
+            val score = parsed.score ?: 0
+            val isClear = parsed.isClear
+            val ptt = if (selectedChart != null && score > 0) {
+                PttCalculator.calculatePlayPotential(score, selectedChart.constant, isClear)
+            } else null
+            val impact = if (selectedChart != null && ptt != null) {
+                PttCalculator.simulateB50Impact(_b50State.value.report, selectedChart, ptt, score)
+            } else null
+
+            _ocrState.update {
+                it.copy(
+                    isProcessing = false,
+                    errorMessage = null,
+                    result = OcrAnalysisResult(
+                        imagePath = file.absolutePath,
+                        parsed = parsed,
+                        candidates = candidates,
+                        selectedChart = selectedChart,
+                        effectiveScore = score,
+                        effectiveIsClear = isClear,
+                        playPotential = ptt,
+                        grade = PttCalculator.gradeForScore(
+                            score,
+                            parsed.far ?: -1,
+                            parsed.lost ?: -1
+                        ),
+                        b50Impact = impact
+                    )
+                )
+            }
+        }.onFailure { err ->
+            _ocrState.update {
+                it.copy(
+                    isProcessing = false,
+                    errorMessage = err.message ?: "OCR 请求失败"
+                )
+            }
+        }
+    }
+
+    fun selectCandidateChart(chart: ChartRecord) {
+        val current = _ocrState.value.result ?: return
+        updateOcrCalculation(current, chart, current.effectiveScore, current.effectiveIsClear)
+    }
+
+    fun updateOcrScore(newScore: Int) {
+        val current = _ocrState.value.result ?: return
+        val clamped = newScore.coerceIn(0, 10_050_000)
+        updateOcrCalculation(current, current.selectedChart, clamped, current.effectiveIsClear)
+    }
+
+    fun updateOcrClearStatus(isClear: Boolean) {
+        val current = _ocrState.value.result ?: return
+        updateOcrCalculation(current, current.selectedChart, current.effectiveScore, isClear)
+    }
+
+    private fun updateOcrCalculation(
+        current: OcrAnalysisResult,
+        chart: ChartRecord?,
+        score: Int,
+        isClear: Boolean
+    ) {
+        val ptt = if (chart != null && score > 0) {
+            PttCalculator.calculatePlayPotential(score, chart.constant, isClear)
+        } else null
+        val impact = if (chart != null && ptt != null) {
+            PttCalculator.simulateB50Impact(_b50State.value.report, chart, ptt, score)
+        } else null
+        _ocrState.update {
+            it.copy(
+                result = current.copy(
+                    selectedChart = chart,
+                    effectiveScore = score,
+                    effectiveIsClear = isClear,
+                    playPotential = ptt,
+                    grade = PttCalculator.gradeForScore(score),
+                    b50Impact = impact
+                )
+            )
+        }
+    }
+
+    private fun refreshOcrB50Impact() {
+        val current = _ocrState.value.result ?: return
+        val chart = current.selectedChart ?: return
+        val ptt = current.playPotential ?: return
+        val impact = PttCalculator.simulateB50Impact(_b50State.value.report, chart, ptt, current.effectiveScore)
+        _ocrState.update { it.copy(result = current.copy(b50Impact = impact)) }
+    }
+
+    fun searchAllCharts(query: String): List<ChartRecord> {
+        val q = query.trim().lowercase()
+        val all = chartRepo.allCharts()
+        if (q.isEmpty()) return all.take(40)
+        return all.filter { chart ->
+            chart.displayTitle.lowercase().contains(q) ||
+                chart.allTitles.any { it.lowercase().contains(q) } ||
+                chart.displayArtist.lowercase().contains(q) ||
+                chart.songId.lowercase().contains(q) ||
+                chart.diff.lowercase() == q
+        }.take(40)
+    }
+
+    fun saveSettings(apiKey: String, arcaeaPackage: String) {
+        settings.deepSeekApiKey = apiKey
+        settings.arcaeaPackage = arcaeaPackage
+        _settingsState.update {
+            it.copy(
+                deepSeekApiKey = settings.deepSeekApiKey,
+                arcaeaPackage = settings.arcaeaPackage,
+                message = "设置已保存"
+            )
+        }
+    }
+
+    fun checkRoot() {
+        viewModelScope.launch {
+            _settingsState.update { it.copy(isCheckingRoot = true, message = null) }
+            val check = RootSt3Extractor.checkRootAvailable()
+            _settingsState.update { it.copy(isCheckingRoot = false, rootCheck = check) }
+        }
+    }
+
+    fun updateChartDatabase() {
+        viewModelScope.launch {
+            _settingsState.update { it.copy(isUpdatingDb = true, message = null) }
+            val res = chartRepo.updateFromSmartRte(ocrClient.okHttpClient())
+            res.onSuccess { (ver, count) ->
+                _settingsState.update {
+                    it.copy(
+                        isUpdatingDb = false,
+                        chartDbVersion = ver,
+                        chartDbUpdatedAt = chartRepo.updatedAt(),
+                        chartCount = count,
+                        message = "定数表已更新至 v$ver（共 $count 张谱面）"
+                    )
+                }
+            }.onFailure { err ->
+                _settingsState.update {
+                    it.copy(
+                        isUpdatingDb = false,
+                        message = "更新失败：${err.message}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearSettingsMessage() {
+        _settingsState.update { it.copy(message = null) }
+    }
+
+    private fun copyImageToCache(uri: Uri): File? {
+        return runCatching {
+            val dir = File(ctx.cacheDir, "shared_ocr").apply { mkdirs() }
+            // Keep cache tidy
+            dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(5)?.forEach { it.delete() }
+            val outFile = File(dir, "ocr_input_${System.currentTimeMillis()}.jpg")
+            ctx.contentResolver.openInputStream(uri)?.use { input ->
+                outFile.outputStream().use { output ->
+                    input.copyTo(output)
+                    output.flush()
+                }
+            } ?: return null
+            if (outFile.length() == 0L) {
+                outFile.delete()
+                return null
+            }
+            outFile
+        }.getOrNull()
+    }
+}
