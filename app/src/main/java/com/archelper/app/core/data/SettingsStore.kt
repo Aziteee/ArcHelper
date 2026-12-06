@@ -1,7 +1,6 @@
 package com.archelper.app.core.data
 
 import android.content.Context
-import com.archelper.app.BuildConfig
 
 enum class ThemeMode(val key: String, val label: String) {
     SYSTEM("system", "跟随系统"),
@@ -19,10 +18,7 @@ class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("archelper_prefs", Context.MODE_PRIVATE)
 
     var deepSeekApiKey: String
-        get() {
-            val saved = prefs.getString(KEY_DEEPSEEK_API, null)
-            return if (!saved.isNullOrBlank()) saved else BuildConfig.DEFAULT_DEEPSEEK_API_KEY
-        }
+        get() = prefs.getString(KEY_DEEPSEEK_API, "")?.trim().orEmpty()
         set(value) {
             prefs.edit().putString(KEY_DEEPSEEK_API, value.trim()).apply()
         }

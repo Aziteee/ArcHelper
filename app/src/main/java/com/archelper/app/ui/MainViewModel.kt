@@ -26,7 +26,6 @@ import com.archelper.app.ocr.SongMatcher
 import com.archelper.app.st3.B50ImageExporter
 import com.archelper.app.st3.CompletionImageExporter
 import com.archelper.app.st3.ExportedB50Image
-import com.archelper.app.st3.RootCheckResult
 import com.archelper.app.st3.RootSt3Extractor
 import com.archelper.app.st3.St3DatabaseReader
 import com.archelper.app.st3.St3ExtractResult
@@ -96,8 +95,6 @@ data class SettingsUiState(
     val chartCount: Int = 0,
     val localOverrideCount: Int = 0,
     val isUpdatingDb: Boolean = false,
-    val isCheckingRoot: Boolean = false,
-    val rootCheck: RootCheckResult? = null,
     val message: String? = null
 )
 
@@ -691,14 +688,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setDynamicColor(enabled: Boolean) {
         settings.dynamicColorEnabled = enabled
         _settingsState.update { it.copy(dynamicColorEnabled = enabled) }
-    }
-
-    fun checkRoot() {
-        viewModelScope.launch {
-            _settingsState.update { it.copy(isCheckingRoot = true, message = null) }
-            val check = RootSt3Extractor.checkRootAvailable()
-            _settingsState.update { it.copy(isCheckingRoot = false, rootCheck = check) }
-        }
     }
 
     fun updateChartDatabase() {

@@ -17,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -31,7 +30,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,7 +46,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.archelper.app.core.data.ThemeMode
 import com.archelper.app.ui.SettingsUiState
-import com.archelper.app.ui.theme.LocalArcColors
 
 @Composable
 fun SettingsScreen(
@@ -56,7 +53,6 @@ fun SettingsScreen(
     onSaveSettings: (apiKey: String, arcaeaPackage: String) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
-    onCheckRoot: () -> Unit,
     onUpdateChartDb: () -> Unit,
     onClearLocalOverrides: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -67,7 +63,6 @@ fun SettingsScreen(
     var showClearOverridesConfirm by remember { mutableStateOf(false) }
 
     val colorScheme = MaterialTheme.colorScheme
-    val arcColors = LocalArcColors.current
     val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     Column(
@@ -171,53 +166,6 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.primary
                     )
-                }
-            }
-        }
-
-        // Root Zero-trace check card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainerLow),
-            border = BorderStroke(1.dp, colorScheme.outlineVariant),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Security, contentDescription = null, tint = arcColors.success)
-                    Text("Root 零痕迹读取说明", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-                Text(
-                    "ArcHelper 通过 `su -c cat /data/data/<包名>/files/st3` 将字节流直接从标准输出管道读入" +
-                        "本应用私有目录，再于本地以只读模式打开 SQLite 数据库。整个过程不会向 Arcaea 目录写入、修改或删除任何文件，" +
-                        "也不会在 /sdcard 或 /data/local/tmp 留下任何临时副本。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant
-                )
-
-                OutlinedButton(onClick = onCheckRoot, enabled = !state.isCheckingRoot) {
-                    if (state.isCheckingRoot) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text("检测 Root 权限")
-                }
-
-                state.rootCheck?.let { chk ->
-                    val accent = if (chk.available) arcColors.success else colorScheme.error
-                    Surface(
-                        color = accent.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Text(
-                                text = if (chk.available) "Root 可用 (${chk.identity})" else "Root 不可用",
-                                fontWeight = FontWeight.Bold,
-                                color = accent
-                            )
-                            Text(chk.detail, style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurface)
-                        }
-                    }
                 }
             }
         }

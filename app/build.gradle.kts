@@ -7,18 +7,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val defaultDeepSeekKey: String = run {
-    val keyFile = rootProject.file("deepseek key.txt")
-    if (keyFile.exists()) {
-        keyFile.readText(Charsets.UTF_8)
-            .trim()
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-    } else {
-        ""
-    }
-}
-
 val keystorePropsFile = rootProject.file("keystore/keystore.properties")
 val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) {
@@ -36,8 +24,6 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
-
-        buildConfigField("String", "DEFAULT_DEEPSEEK_API_KEY", "\"$defaultDeepSeekKey\"")
     }
 
     signingConfigs {

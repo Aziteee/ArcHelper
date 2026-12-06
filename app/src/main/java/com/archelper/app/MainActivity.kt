@@ -295,7 +295,6 @@ private fun ArcHelperApp(
                         onSaveSettings = { key, pkg -> viewModel.saveSettings(key, pkg) },
                         onThemeModeChange = { viewModel.setThemeMode(it) },
                         onDynamicColorChange = { viewModel.setDynamicColor(it) },
-                        onCheckRoot = { viewModel.checkRoot() },
                         onUpdateChartDb = { viewModel.updateChartDatabase() },
                         onClearLocalOverrides = { viewModel.clearAllLocalScoreOverrides() }
                     )
