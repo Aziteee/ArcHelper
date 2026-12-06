@@ -12,3 +12,6 @@ app/build/
 *.ap_
 captures/
 .cxx/
+*.jks
+*.keystore
+keystore/
