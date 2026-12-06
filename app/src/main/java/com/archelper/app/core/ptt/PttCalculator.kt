@@ -68,6 +68,23 @@ object PttCalculator {
         }
     }
 
+    fun formatRelativeTime(rawDate: Long, nowMillis: Long = System.currentTimeMillis()): String {
+        if (rawDate < 1_000L) return ""
+        val dateMillis = when {
+            rawDate >= 100_000_000_000L -> rawDate
+            rawDate >= 100_000_000L -> rawDate * 1_000L
+            rawDate >= 100_000L -> rawDate * 1_000_000L
+            else -> rawDate * 1_000_000_000L
+        }
+        val diffSeconds = ((nowMillis - dateMillis) / 1000L).coerceAtLeast(0L)
+        return when {
+            diffSeconds < 60L -> "${diffSeconds}s"
+            diffSeconds < 3600L -> "${diffSeconds / 60L}m"
+            diffSeconds < 86_400L -> "${diffSeconds / 3600L}h"
+            else -> "${diffSeconds / 86_400L}d"
+        }
+    }
+
     fun buildB50Report(
         rawRows: List<RawScoreRow>,
         chartLookup: (songId: String, ratingClass: Int) -> ChartRecord?
@@ -135,6 +152,8 @@ object PttCalculator {
         val b10Avg = if (best10.isNotEmpty()) b10Sum / 10.0 else 0.0
         val b50Floor = best50.lastOrNull()?.playPotential ?: 0.0
         val b10Floor = best10.lastOrNull()?.playPotential ?: 0.0
+        val b50Ceiling = best50.firstOrNull()?.playPotential ?: 0.0
+        val b50Spread = if (best50.isNotEmpty()) (b50Ceiling - b50Floor).coerceAtLeast(0.0) else 0.0
 
         return B50Report(
             overallPotential = overall,
@@ -143,6 +162,8 @@ object PttCalculator {
             b10Average = b10Avg,
             b50Floor = b50Floor,
             b10Floor = b10Floor,
+            b50Ceiling = b50Ceiling,
+            b50Spread = b50Spread,
             best50 = best50,
             overflow = overflow,
             allScores = sorted,

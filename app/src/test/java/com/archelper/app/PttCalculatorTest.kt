@@ -43,5 +43,21 @@ class PttCalculatorTest {
         assertEquals("AA", PttCalculator.gradeForScore(9_600_000))
         assertEquals("09'837'577", PttCalculator.formatScore(9_837_577))
         assertEquals("10'000'543", PttCalculator.formatScore(10_000_543))
+        assertEquals("12.5116", PttCalculator.floorTruncate(12.51162, 4))
+    }
+
+    @Test
+    fun formatRelativeTime_formatsSecondsMillisAndArcaeaBuckets() {
+        val now = 1_800_000_000_000L
+        assertEquals("", PttCalculator.formatRelativeTime(0L, now))
+        assertEquals("", PttCalculator.formatRelativeTime(1L, now))
+        assertEquals("45s", PttCalculator.formatRelativeTime(1_800_000_000L - 45L, now))
+        assertEquals("12m", PttCalculator.formatRelativeTime(1_800_000_000L - 12L * 60L, now))
+        assertEquals("5h", PttCalculator.formatRelativeTime(1_800_000_000L - 5L * 3600L, now))
+        assertEquals("5d", PttCalculator.formatRelativeTime(1_800_000_000L - 5L * 86_400L, now))
+        assertEquals("65d", PttCalculator.formatRelativeTime(now - 65L * 86_400_000L, now))
+        assertEquals("400d", PttCalculator.formatRelativeTime(1_800_000_000L - 400L * 86_400L, now))
+        assertEquals("598d", PttCalculator.formatRelativeTime(1744792L, 1_796_536_474_000L))
+        assertEquals("619d", PttCalculator.formatRelativeTime(1743L, 1_796_536_474_000L))
     }
 }

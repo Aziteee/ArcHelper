@@ -1,7 +1,10 @@
 package com.archelper.app.ui.theme
 
+import android.content.Context
+import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -13,32 +16,45 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import com.archelper.app.core.data.ThemeMode
 
 @Immutable
 data class ArcExtraColors(
     val isDark: Boolean,
     val success: Color,
-    val gold: Color
+    val gold: Color,
+    val pure: Color,
+    val far: Color,
+    val lost: Color
 )
 
 val LocalArcColors = staticCompositionLocalOf {
     ArcExtraColors(
         isDark = false,
         success = Color(0xFF15803D),
-        gold = Color(0xFFB45309)
+        gold = Color(0xFFB45309),
+        pure = Color(0xFF7B2CBF),
+        far = Color(0xFFD97706),
+        lost = Color(0xFFDC2626)
     )
 }
 
 private val LightExtraColors = ArcExtraColors(
     isDark = false,
     success = Color(0xFF15803D),
-    gold = Color(0xFFA16207)
+    gold = Color(0xFFA16207),
+    pure = Color(0xFF7B2CBF),
+    far = Color(0xFFD97706),
+    lost = Color(0xFFDC2626)
 )
 
 private val DarkExtraColors = ArcExtraColors(
     isDark = true,
     success = Color(0xFF5CE0A0),
-    gold = Color(0xFFFFD166)
+    gold = Color(0xFFFFD166),
+    pure = Color(0xFFD09BFF),
+    far = Color(0xFFFFCA28),
+    lost = Color(0xFFFF6B8B)
 )
 
 fun difficultyColor(diff: String, isDark: Boolean = true): Color = when (diff.uppercase()) {
@@ -115,21 +131,39 @@ private val ArcDarkColorScheme = darkColorScheme(
     onErrorContainer = Color(0xFFFFD9E0)
 )
 
+fun isDarkThemeActive(context: Context, themeMode: ThemeMode): Boolean = when (themeMode) {
+    ThemeMode.SYSTEM -> {
+        (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+    }
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
+
+fun resolveColorScheme(
+    context: Context,
+    darkTheme: Boolean,
+    dynamicColor: Boolean
+): ColorScheme = when {
+    dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    }
+    darkTheme -> ArcDarkColorScheme
+    else -> ArcLightColorScheme
+}
+
+fun resolveExtraColors(darkTheme: Boolean): ArcExtraColors =
+    if (darkTheme) DarkExtraColors else LightExtraColors
+
 @Composable
 fun ArcHelperTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> ArcDarkColorScheme
-        else -> ArcLightColorScheme
-    }
-    val extraColors = if (darkTheme) DarkExtraColors else LightExtraColors
+    val context = LocalContext.current
+    val colorScheme = resolveColorScheme(context, darkTheme, dynamicColor)
+    val extraColors = resolveExtraColors(darkTheme)
 
     CompositionLocalProvider(LocalArcColors provides extraColors) {
         MaterialTheme(

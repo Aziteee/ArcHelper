@@ -33,7 +33,8 @@ fun SongJacketImage(
     size: Dp,
     borderColor: Color,
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 10.dp
+    cornerRadius: Dp = 10.dp,
+    borderWidth: Dp = 1.5.dp
 ) {
     var useFallback by remember(chart.key) { mutableStateOf(false) }
     var failed by remember(chart.key) { mutableStateOf(false) }
@@ -44,7 +45,7 @@ fun SongJacketImage(
         modifier = modifier.size(size),
         shape = RoundedCornerShape(cornerRadius),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.5.dp, borderColor.copy(alpha = 0.85f))
+        border = if (borderWidth > 0.dp) BorderStroke(borderWidth, borderColor.copy(alpha = 0.85f)) else null
     ) {
         Box(
             modifier = Modifier

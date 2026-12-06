@@ -45,9 +45,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.archelper.app.core.model.B50Report
@@ -271,6 +274,7 @@ private fun PotentialSummaryCard(report: B50Report) {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     StatPill("B10 均分", PttCalculator.floorTruncate(report.b10Average, 3), colorScheme.primary)
                     StatPill("B50 均分", PttCalculator.floorTruncate(report.b50Average, 3), colorScheme.secondary)
+                    StatPill("天地差", PttCalculator.floorTruncate(report.b50Spread, 3), arcColors.gold)
                 }
             }
 
@@ -393,95 +397,144 @@ private fun B50ScoreCard(rank: Int, item: ScoredChart) {
         else -> colorScheme.surfaceContainerLowest
     }
     val diffClr = difficultyColor(item.chart.diff, arcColors.isDark)
+    val relTime = remember(item.date) { PttCalculator.formatRelativeTime(item.date) }
+    val judgementsText = remember(item.perfect, item.shinyPerfect, item.far, item.lost, arcColors) {
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = arcColors.pure)) {
+                append("P: ${item.perfect} (+${item.shinyPerfect})")
+            }
+            append("  ")
+            withStyle(SpanStyle(color = arcColors.far)) {
+                append("F: ${item.far}")
+            }
+            append("  ")
+            withStyle(SpanStyle(color = arcColors.lost)) {
+                append("L: ${item.lost}")
+            }
+        }
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = BorderStroke(if (isB10) 1.5.dp else 1.dp, borderColor),
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(14.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             SongJacketImage(
                 chart = item.chart,
-                size = 64.dp,
-                borderColor = diffClr
+                size = 84.dp,
+                borderColor = Color.Transparent,
+                cornerRadius = 10.dp,
+                borderWidth = 0.dp
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
 
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "#$rank",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (isB10) colorScheme.primary else colorScheme.onSurfaceVariant
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height(15.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(diffClr)
                     )
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = item.chart.displayTitle,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
+                        color = colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.weight(1f)
                     )
-                    Surface(
-                        color = diffClr.copy(alpha = if (arcColors.isDark) 0.25f else 0.14f),
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, diffClr)
-                    ) {
-                        Text(
-                            text = "${item.chart.diff} ${item.chart.constant}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (arcColors.isDark) Color.White else diffClr,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "#$rank",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = if (isB10) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isB10) colorScheme.primary else colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
                 }
 
                 Text(
                     text = PttCalculator.formatScore(item.score),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = 23.sp,
+                        lineHeight = 27.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    fontWeight = FontWeight.SemiBold,
                     color = colorScheme.onSurface,
-                    fontFamily = FontFamily.Monospace,
                     maxLines = 1
                 )
 
-                Text(
-                    text = "P:${item.perfect}(+${item.shinyPerfect}) F:${item.far} L:${item.lost}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Potential ${item.chart.constant} > ${PttCalculator.floorTruncate(item.playPotential, 4)}",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            lineHeight = 16.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Text(
+                        text = item.clearStatus.shortLabel,
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                }
 
-            Spacer(Modifier.width(8.dp))
-
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = "PTT",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = PttCalculator.floorTruncate(item.playPotential, 3),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (isB10) colorScheme.primary else colorScheme.secondary,
-                    fontFamily = FontFamily.Monospace
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = judgementsText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (relTime.isNotEmpty()) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = relTime,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
     }

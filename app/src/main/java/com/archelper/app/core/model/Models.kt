@@ -117,6 +117,8 @@ data class B50Report(
     val b10Average: Double,
     val b50Floor: Double,
     val b10Floor: Double,
+    val b50Ceiling: Double = 0.0,
+    val b50Spread: Double = 0.0,
     val best50: List<ScoredChart>,
     val overflow: List<ScoredChart>,
     val allScores: List<ScoredChart>,

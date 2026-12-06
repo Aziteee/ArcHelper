@@ -227,7 +227,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _b50State.update { it.copy(isExporting = true, statusMessage = null) }
             runCatching {
-                B50ImageExporter.exportReportPng(ctx, report, chartRepo.version())
+                B50ImageExporter.exportReportPng(
+                    context = ctx,
+                    report = report,
+                    chartDbVersion = chartRepo.version(),
+                    themeMode = settings.themeMode,
+                    dynamicColor = settings.dynamicColorEnabled
+                )
             }.onSuccess { exported ->
                 val savedText = if (exported.gallerySaved) "并已保存到相册 Pictures/ArcHelper" else ""
                 _b50State.update {

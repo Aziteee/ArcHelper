@@ -81,6 +81,8 @@ class St3RealDataTest {
         assertEquals(333, report.totalCount)
         assertEquals(50, report.best50.size)
         assertEquals("12.312", report.formattedPotential)
+        assertEquals(report.b50Ceiling - report.b50Floor, report.b50Spread, 1e-9)
+        assertTrue(report.b50Spread > 0.5)
         assertEquals("viciousheroism", report.best50.first().chart.songId)
         assertEquals("BYD", report.best50.first().chart.diff)
         assertEquals("Vicious [ANTi] Heroism", report.best50.first().chart.displayTitle)
