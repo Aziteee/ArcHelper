@@ -39,7 +39,6 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -461,36 +460,13 @@ private fun ScreenshotPreviewCard(
         shape = RoundedCornerShape(16.dp)
     ) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "待识别截图",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colorScheme.onSurfaceVariant
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ZoomIn,
-                        contentDescription = null,
-                        tint = colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "点击放大",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colorScheme.primary
-                    )
-                }
-            }
+            Text(
+                text = "待识别截图",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
             AsyncImage(
                 model = File(imagePath),
                 contentDescription = "待识别截图",
@@ -528,18 +504,18 @@ private fun ResultBreakdownCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 if (chart != null) {
                     SongJacketImage(
                         chart = chart,
-                        size = 72.dp,
+                        size = 84.dp,
                         borderColor = difficultyColor(chart.diff, arcColors.isDark)
                     )
                 }
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     if (chart != null) {
                         FlowRow(
@@ -555,7 +531,7 @@ private fun ResultBreakdownCard(
                             ) {
                                 Text(
                                     "${chart.diff} ${chart.levelLabel} · 定数 ${chart.constant}",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                     fontWeight = FontWeight.Bold,
                                     color = if (arcColors.isDark) Color.White else diffClr,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -569,7 +545,7 @@ private fun ResultBreakdownCard(
                                 ) {
                                     Text(
                                         "物量 ${chart.notes}",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                         color = colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                     )
@@ -578,14 +554,19 @@ private fun ResultBreakdownCard(
                         }
                         Text(
                             text = chart.displayTitle,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 20.sp,
+                                lineHeight = 24.sp
+                            ),
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = chart.displayArtist,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                lineHeight = 18.sp
+                            ),
                             color = colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -611,19 +592,23 @@ private fun ResultBreakdownCard(
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.End
+                        horizontalAlignment = Alignment.Start
                     ) {
                         Text(
                             text = "单曲 PTT",
                             style = MaterialTheme.typography.labelSmall,
-                            color = colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
                         Text(
                             text = res.playPotential?.let { PttCalculator.floorTruncate(it, 3) } ?: "--",
-                            fontSize = 26.sp,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontSize = 26.sp,
+                                lineHeight = 30.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
                             fontWeight = FontWeight.ExtraBold,
-                            color = colorScheme.onPrimaryContainer,
-                            fontFamily = FontFamily.Monospace
+                            color = colorScheme.onPrimaryContainer
                         )
                     }
                 }
@@ -652,9 +637,12 @@ private fun ResultBreakdownCard(
                             ) {
                                 Text(
                                     text = PttCalculator.formatScore(res.effectiveScore),
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontSize = 23.sp,
+                                        lineHeight = 27.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    fontWeight = FontWeight.SemiBold
                                 )
                                 Surface(
                                     color = colorScheme.secondaryContainer,
@@ -686,12 +674,12 @@ private fun ResultBreakdownCard(
                     ) {
                         Column {
                             Text(
-                                text = "通关状态（影响 >= 980 万分保底计算）",
+                                text = "通关状态",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = if (res.effectiveIsClear) "已通关 · 结算保底 +0.2" else "Track Lost · 无保底 (+0)",
+                                text = if (res.effectiveIsClear) "已通关" else "Track Lost",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (res.effectiveIsClear) arcColors.success else colorScheme.error
@@ -706,47 +694,28 @@ private fun ResultBreakdownCard(
             }
 
             // Judgements 3-column metrics
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val totalStr = buildString {
-                    val sum = res.parsed.totalNotes
-                    if (sum != null) {
-                        append("判定合计 $sum")
-                        val chartNotes = chart?.notes
-                        if (chartNotes != null && chartNotes > 0) {
-                            append(if (sum == chartNotes) " · 与谱面物量一致" else " · 谱面物量 $chartNotes")
-                        }
-                    } else {
-                        append("判定分布")
-                    }
-                }
-                Text(
-                    text = totalStr,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                JudgementMetricChip(
+                    label = "PURE",
+                    value = res.parsed.pure?.toString() ?: "-",
+                    accent = arcColors.pure,
+                    modifier = Modifier.weight(1f)
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    JudgementMetricChip(
-                        label = "PURE",
-                        value = res.parsed.pure?.toString() ?: "-",
-                        accent = arcColors.pure,
-                        modifier = Modifier.weight(1f)
-                    )
-                    JudgementMetricChip(
-                        label = "FAR",
-                        value = res.parsed.far?.toString() ?: "-",
-                        accent = arcColors.far,
-                        modifier = Modifier.weight(1f)
-                    )
-                    JudgementMetricChip(
-                        label = "LOST",
-                        value = res.parsed.lost?.toString() ?: "-",
-                        accent = arcColors.lost,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                JudgementMetricChip(
+                    label = "FAR",
+                    value = res.parsed.far?.toString() ?: "-",
+                    accent = arcColors.far,
+                    modifier = Modifier.weight(1f)
+                )
+                JudgementMetricChip(
+                    label = "LOST",
+                    value = res.parsed.lost?.toString() ?: "-",
+                    accent = arcColors.lost,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             // B50 Impact preview if ST3 loaded
@@ -814,9 +783,8 @@ private fun JudgementMetricChip(
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.ExtraBold,
-                fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
@@ -844,7 +812,7 @@ private fun CandidatesCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "候选匹配曲目（点击切换）",
+                    "候选匹配曲目",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
