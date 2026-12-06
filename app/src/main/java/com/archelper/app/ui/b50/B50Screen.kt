@@ -264,17 +264,19 @@ private fun PotentialSummaryCard(report: B50Report) {
                     )
                     Text(
                         text = report.formattedPotential,
-                        fontSize = 42.sp,
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontSize = 44.sp,
+                            lineHeight = 48.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
                         fontWeight = FontWeight.ExtraBold,
-                        color = colorScheme.primary,
-                        fontFamily = FontFamily.Monospace
+                        color = colorScheme.primary
                     )
                 }
 
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     StatPill("B10 均分", PttCalculator.floorTruncate(report.b10Average, 3), colorScheme.primary)
                     StatPill("B50 均分", PttCalculator.floorTruncate(report.b50Average, 3), colorScheme.secondary)
-                    StatPill("天地差", PttCalculator.floorTruncate(report.b50Spread, 3), arcColors.gold)
                 }
             }
 
@@ -284,7 +286,7 @@ private fun PotentialSummaryCard(report: B50Report) {
             ) {
                 MiniMetric("B10 门槛", PttCalculator.floorTruncate(report.b10Floor, 3), Modifier.weight(1f))
                 MiniMetric("B50 门槛", PttCalculator.floorTruncate(report.b50Floor, 3), Modifier.weight(1f))
-                MiniMetric("已录入谱面", "${report.totalCount}", Modifier.weight(1f))
+                MiniMetric("天地差", PttCalculator.floorTruncate(report.b50Spread, 3), Modifier.weight(1f))
                 MiniMetric("PM / FR", "${report.pmCount} / ${report.frCount}", Modifier.weight(1f))
                 MiniMetric("EX+ / EX", "${report.exPlusCount} / ${report.exCount}", Modifier.weight(1f))
             }
@@ -315,10 +317,9 @@ private fun StatPill(label: String, value: String, color: Color) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 value,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 color = color,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
+                fontWeight = FontWeight.Bold
             )
         }
     }

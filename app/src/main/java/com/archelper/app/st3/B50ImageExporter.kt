@@ -57,7 +57,6 @@ private data class ExportPalette(
     val headerEnd: Int,
     val headerBorder: Int,
     val headerTileBg: Int,
-    val headerSpreadBg: Int,
     val primary: Int,
     val onPrimary: Int,
     val onPrimaryContainer: Int,
@@ -72,8 +71,7 @@ private data class ExportPalette(
     val dividerLine: Int,
     val pureColor: Int,
     val farColor: Int,
-    val lostColor: Int,
-    val goldColor: Int
+    val lostColor: Int
 )
 
 object B50ImageExporter {
@@ -136,9 +134,6 @@ object B50ImageExporter {
             headerBorder = scheme.primary.copy(alpha = 0.28f).compositeOver(bg).toArgb(),
             headerTileBg = scheme.surface.copy(alpha = if (isDark) 0.58f else 0.80f)
                 .compositeOver(scheme.primaryContainer).toArgb(),
-            headerSpreadBg = scheme.primary.copy(alpha = if (isDark) 0.22f else 0.14f)
-                .compositeOver(scheme.surface.copy(alpha = 0.85f).compositeOver(scheme.primaryContainer))
-                .toArgb(),
             primary = scheme.primary.toArgb(),
             onPrimary = scheme.onPrimary.toArgb(),
             onPrimaryContainer = scheme.onPrimaryContainer.toArgb(),
@@ -154,8 +149,7 @@ object B50ImageExporter {
             dividerLine = scheme.outlineVariant.copy(alpha = 0.65f).compositeOver(bg).toArgb(),
             pureColor = extra.pure.toArgb(),
             farColor = extra.far.toArgb(),
-            lostColor = extra.lost.toArgb(),
-            goldColor = extra.gold.toArgb()
+            lostColor = extra.lost.toArgb()
         )
     }
 
@@ -424,8 +418,8 @@ object B50ImageExporter {
         val tileBottom = rect.bottom - 26f
         val tileGap = 16f
         val totalTilesW = innerRight - innerLeft
-        // Weights: 1, 1, 1, 1, 1.05, 1.75 => sum = 6.8
-        val weights = floatArrayOf(1f, 1f, 1f, 1f, 1.05f, 1.75f)
+        // Weights: 1, 1, 1, 1, 1, 1.8 => sum = 6.8
+        val weights = floatArrayOf(1f, 1f, 1f, 1f, 1f, 1.8f)
         val weightSum = weights.sum()
         val availW = totalTilesW - tileGap * (weights.size - 1)
 
@@ -434,7 +428,7 @@ object B50ImageExporter {
             Triple("B50 均分", PttCalculator.floorTruncate(report.b50Average, 3), palette.onSurface),
             Triple("B10 门槛", PttCalculator.floorTruncate(report.b10Floor, 3), palette.onSurface),
             Triple("B50 门槛", PttCalculator.floorTruncate(report.b50Floor, 3), palette.onSurface),
-            Triple("天地差", PttCalculator.floorTruncate(report.b50Spread, 3), palette.goldColor),
+            Triple("天地差", PttCalculator.floorTruncate(report.b50Spread, 3), palette.onSurface),
             Triple(
                 "评级统计",
                 "PM ${report.pmCount}  ·  FR ${report.frCount}  ·  EX+ ${report.exPlusCount}  ·  EX ${report.exCount}",
@@ -446,20 +440,10 @@ object B50ImageExporter {
         tiles.forEachIndexed { idx, (label, value, valueColor) ->
             val w = availW * (weights[idx] / weightSum)
             val tileRect = RectF(tileX, tileTop, tileX + w, tileBottom)
-            val isSpread = idx == 4
             val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isSpread) palette.headerSpreadBg else palette.headerTileBg
+                color = palette.headerTileBg
             }
             canvas.drawRoundRect(tileRect, 14f, 14f, tilePaint)
-
-            if (isSpread) {
-                val tileStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 1.4f
-                    color = palette.headerBorder
-                }
-                canvas.drawRoundRect(tileRect, 14f, 14f, tileStroke)
-            }
 
             val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = palette.onSurfaceVariant
