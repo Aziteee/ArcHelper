@@ -136,6 +136,7 @@ private fun ArcHelperApp(
 ) {
     val activeTab by viewModel.activeTab.collectAsState()
     val b50State by viewModel.b50State.collectAsState()
+    val scoreHistories by viewModel.scoreHistories.collectAsState()
     val completionState by viewModel.completionState.collectAsState()
     val ocrState by viewModel.ocrState.collectAsState()
     val settingsState by viewModel.settingsState.collectAsState()
@@ -231,6 +232,7 @@ private fun ArcHelperApp(
                 when (activeTab) {
                     MainTab.B50 -> B50Screen(
                         state = b50State,
+                        scoreHistories = scoreHistories,
                         onExtractRoot = { viewModel.extractSt3ViaRoot() },
                         onPickSt3File = { st3Picker.launch(arrayOf("*/*")) },
                         onExportReport = {
@@ -249,10 +251,19 @@ private fun ArcHelperApp(
                         },
                         onDeleteLocalOverride = { chart ->
                             viewModel.deleteLocalScoreOverride(chart)
+                        },
+                        onSnapshotPtt = { note -> viewModel.snapshotCurrentPtt(note) },
+                        onAddManualPtt = { ptt, note -> viewModel.addManualPttRecord(ptt, note) },
+                        onDeletePttHistory = { id -> viewModel.deletePttHistoryRecord(id) },
+                        onClearPttHistory = { viewModel.clearPttHistory() },
+                        onTogglePttHistoryExpanded = { viewModel.togglePttHistoryExpanded() },
+                        onDeleteScoreHistory = { key, id ->
+                            viewModel.deleteChartScoreHistory(key, id)
                         }
                     )
                     MainTab.COMPLETION -> CompletionScreen(
                         state = completionState,
+                        scoreHistories = scoreHistories,
                         isLoadingSt3 = b50State.isLoading,
                         chartDbVersion = settingsState.chartDbVersion,
                         onExtractRoot = { viewModel.extractSt3ViaRoot() },
@@ -279,6 +290,9 @@ private fun ArcHelperApp(
                         onDeleteLocalOverride = { chart ->
                             viewModel.deleteLocalScoreOverride(chart)
                         },
+                        onDeleteScoreHistory = { key, id ->
+                            viewModel.deleteChartScoreHistory(key, id)
+                        },
                         onFindB50Rank = { key -> viewModel.findB50Rank(key) }
                     )
                     MainTab.OCR -> OcrScreen(
@@ -296,7 +310,9 @@ private fun ArcHelperApp(
                         onThemeModeChange = { viewModel.setThemeMode(it) },
                         onDynamicColorChange = { viewModel.setDynamicColor(it) },
                         onUpdateChartDb = { viewModel.updateChartDatabase() },
-                        onClearLocalOverrides = { viewModel.clearAllLocalScoreOverrides() }
+                        onClearLocalOverrides = { viewModel.clearAllLocalScoreOverrides() },
+                        onClearPttHistory = { viewModel.clearPttHistory() },
+                        onClearScoreHistory = { viewModel.clearAllScoreHistory() }
                     )
                 }
             }

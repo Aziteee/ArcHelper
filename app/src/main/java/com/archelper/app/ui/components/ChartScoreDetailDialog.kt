@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -66,10 +67,14 @@ import com.archelper.app.core.model.B50Impact
 import com.archelper.app.core.model.ChartRecord
 import com.archelper.app.core.model.ClearStatus
 import com.archelper.app.core.model.CompletionEntry
+import com.archelper.app.core.model.ScoreHistoryRecord
 import com.archelper.app.core.ptt.PttCalculator
 import com.archelper.app.ui.theme.LocalArcColors
 import com.archelper.app.ui.theme.difficultyColor
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val CLEAR_STATUS_OPTIONS = listOf(
     ClearStatus.PURE_MEMORY,
@@ -87,6 +92,7 @@ fun ChartScoreDetailDialog(
     hasScores: Boolean,
     b50Rank: Int? = null,
     hasLocalOverride: Boolean = false,
+    scoreHistory: List<ScoreHistoryRecord> = emptyList(),
     onSimulateTargetImpact: (ChartRecord, Int, Boolean) -> B50Impact?,
     onSaveLocalScore: (
         chart: ChartRecord,
@@ -98,6 +104,7 @@ fun ChartScoreDetailDialog(
         lost: Int
     ) -> Unit,
     onDeleteLocalOverride: (ChartRecord) -> Unit,
+    onDeleteScoreHistory: (chartKey: String, recordId: String) -> Unit = { _, _ -> },
     onDismiss: () -> Unit
 ) {
     val chart = entry.chart
@@ -156,7 +163,7 @@ fun ChartScoreDetailDialog(
                 .padding(horizontal = 20.dp, vertical = 24.dp)
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
-                .heightIn(max = 680.dp),
+                .heightIn(max = 720.dp),
             shape = RoundedCornerShape(24.dp),
             color = colorScheme.surface,
             tonalElevation = 6.dp,
@@ -565,6 +572,12 @@ fun ChartScoreDetailDialog(
                             "EX+ · 9,900,000" to 9_900_000,
                             "PM · 10,000,000" to 10_000_000
                         ).filter { (_, target) -> scored == null || scored.score < target }
+
+                        ScoreHistorySection(
+                            chart = chart,
+                            history = scoreHistory,
+                            onDeleteScoreHistory = onDeleteScoreHistory
+                        )
 
                         if (targetScores.isNotEmpty()) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1005,6 +1018,241 @@ private fun JudgementTile(
                     color = accent,
                     maxLines = 1
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScoreHistorySection(
+    chart: ChartRecord,
+    history: List<ScoreHistoryRecord>,
+    onDeleteScoreHistory: (chartKey: String, recordId: String) -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val arcColors = LocalArcColors.current
+    val diffClr = difficultyColor(chart.diff, arcColors.isDark)
+
+    var showAllRows by remember(chart.key) { mutableStateOf(false) }
+
+    val dateFormatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
+
+    val chartPoints = remember(history) {
+        history.mapIndexed { idx, rec ->
+            val prev = if (idx > 0) history[idx - 1] else null
+            val delta = prev?.let { rec.score - it.score }
+            val deltaText = delta?.let { String.format(Locale.US, "%+,d", it) }
+            val isPositive = when {
+                delta == null -> null
+                delta > 0 -> true
+                delta < 0 -> false
+                else -> null
+            }
+            val clearStatus = ClearStatus.fromCode(rec.clearType, rec.score)
+            val grade = PttCalculator.gradeForScore(rec.score, rec.far, rec.lost, rec.perfect)
+            val ptt = if (rec.playPotential > 0.0) {
+                rec.playPotential
+            } else {
+                PttCalculator.calculatePlayPotential(rec.score, chart.constant, clearStatus.isCleared)
+            }
+            val sub = buildString {
+                append("PTT ${PttCalculator.floorTruncate(ptt, 4)}")
+                append(" · ${rec.source.label}")
+                if (rec.note.isNotBlank()) append(" · ${rec.note}")
+            }
+            LineChartPoint(
+                id = rec.id,
+                value = rec.score.toDouble(),
+                timestampMillis = rec.timestampMillis,
+                formattedValue = PttCalculator.formatScore(rec.score),
+                deltaText = deltaText,
+                isPositiveDelta = isPositive,
+                badge = "$grade · ${clearStatus.shortLabel}",
+                subtitle = sub
+            )
+        }
+    }
+
+    val referenceLines = remember(colorScheme, arcColors) {
+        listOf(
+            ChartReferenceLine(9_800_000.0, "EX", colorScheme.primary),
+            ChartReferenceLine(9_900_000.0, "EX+", arcColors.success),
+            ChartReferenceLine(10_000_000.0, "PM", arcColors.pure)
+        )
+    }
+
+    Surface(
+        color = colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.History,
+                        contentDescription = null,
+                        tint = diffClr,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "分数历史趋势",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        color = colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = "${history.size} 条",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                        )
+                    }
+                }
+            }
+
+            HistoryLineChart(
+                points = chartPoints,
+                formatYAxis = { v -> PttCalculator.formatScore(v.roundToInt().coerceIn(0, 10_050_000)) },
+                lineColor = diffClr,
+                minSpan = 20_000.0,
+                chartHeight = 166.dp,
+                referenceLines = referenceLines,
+                showCallout = false,
+                emptyText = "暂无该谱面历史记录，导入 ST3 或修改分数后即可追踪变化"
+            )
+
+            if (history.isNotEmpty()) {
+                val reversedWithPrev = remember(history) {
+                    history.mapIndexed { idx, rec ->
+                        val prev = if (idx > 0) history[idx - 1] else null
+                        rec to prev
+                    }.reversed()
+                }
+                val visibleRows = if (showAllRows) reversedWithPrev else reversedWithPrev.take(4)
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    visibleRows.forEach { (rec, prev) ->
+                        val delta = prev?.let { rec.score - it.score }
+                        val clearStatus = ClearStatus.fromCode(rec.clearType, rec.score)
+                        val grade = PttCalculator.gradeForScore(rec.score, rec.far, rec.lost, rec.perfect)
+                        val ptt = if (rec.playPotential > 0.0) {
+                            rec.playPotential
+                        } else {
+                            PttCalculator.calculatePlayPotential(rec.score, chart.constant, clearStatus.isCleared)
+                        }
+
+                        Surface(
+                            color = colorScheme.surfaceContainerLowest,
+                            border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = PttCalculator.formatScore(rec.score),
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                            fontWeight = FontWeight.Bold,
+                                            color = colorScheme.onSurface
+                                        )
+                                        if (delta != null && delta != 0) {
+                                            Text(
+                                                text = String.format(Locale.US, "%+,d", delta),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (delta > 0) arcColors.success else colorScheme.error
+                                            )
+                                        }
+                                        Surface(
+                                            color = colorScheme.secondaryContainer,
+                                            shape = RoundedCornerShape(5.dp)
+                                        ) {
+                                            Text(
+                                                text = "$grade · ${clearStatus.shortLabel}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Text(
+                                        text = buildString {
+                                            if (rec.timestampMillis > 0L) {
+                                                append(dateFormatter.format(Date(rec.timestampMillis)))
+                                            } else {
+                                                append("存档未记录时间")
+                                            }
+                                            append(" · ")
+                                            append("PTT ${PttCalculator.floorTruncate(ptt, 4)}")
+                                            append(" · ${rec.source.label}")
+                                            if (rec.note.isNotBlank()) append(" · ${rec.note}")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = { onDeleteScoreHistory(chart.key, rec.id) },
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = "删除历史",
+                                        tint = colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (reversedWithPrev.size > 4) {
+                        TextButton(
+                            onClick = { showAllRows = !showAllRows },
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        ) {
+                            Text(
+                                text = if (showAllRows) "收起明细" else "展开全部 ${reversedWithPrev.size} 条记录",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
             }
         }
     }

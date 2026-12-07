@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.archelper.app.core.completion.CompletionCalculator
 import com.archelper.app.core.data.ChartRepository
+import com.archelper.app.core.data.HistoryStore
 import com.archelper.app.core.data.LocalScoreOverrideStore
 import com.archelper.app.core.data.SettingsStore
 import com.archelper.app.core.data.ThemeMode
@@ -16,9 +17,12 @@ import com.archelper.app.core.model.ChartRecord
 import com.archelper.app.core.model.ClearStatus
 import com.archelper.app.core.model.CompletionReport
 import com.archelper.app.core.model.CompletionSortMode
+import com.archelper.app.core.model.HistorySource
 import com.archelper.app.core.model.LocalScoreRecord
 import com.archelper.app.core.model.OcrAnalysisResult
+import com.archelper.app.core.model.PttHistoryRecord
 import com.archelper.app.core.model.RawScoreRow
+import com.archelper.app.core.model.ScoreHistoryRecord
 import com.archelper.app.core.ptt.PttCalculator
 import com.archelper.app.ocr.ArcaeaOcrParser
 import com.archelper.app.ocr.DeepSeekOcrClient
@@ -55,6 +59,8 @@ data class B50UiState(
     val isLoading: Boolean = false,
     val isExporting: Boolean = false,
     val report: B50Report? = null,
+    val pttHistory: List<PttHistoryRecord> = emptyList(),
+    val pttHistoryExpanded: Boolean = true,
     val filter: B50Filter = B50Filter.BEST50,
     val searchQuery: String = "",
     val statusMessage: String? = null,
@@ -94,6 +100,9 @@ data class SettingsUiState(
     val chartDbUpdatedAt: String = "",
     val chartCount: Int = 0,
     val localOverrideCount: Int = 0,
+    val pttHistoryCount: Int = 0,
+    val scoreHistoryCount: Int = 0,
+    val trackedChartCount: Int = 0,
     val isUpdatingDb: Boolean = false,
     val message: String? = null
 )
@@ -104,6 +113,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val settings = SettingsStore(ctx)
     private val chartRepo = ChartRepository(ctx)
     private val localOverrides = LocalScoreOverrideStore(ctx)
+    private val historyStore = HistoryStore(ctx)
     private val ocrClient = DeepSeekOcrClient()
 
     @Volatile
@@ -112,8 +122,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _activeTab = MutableStateFlow(MainTab.B50)
     val activeTab: StateFlow<MainTab> = _activeTab.asStateFlow()
 
-    private val _b50State = MutableStateFlow(B50UiState(lastImportedAt = settings.lastSt3ImportMillis))
+    private val _b50State = MutableStateFlow(
+        B50UiState(
+            pttHistoryExpanded = settings.pttHistoryExpanded,
+            lastImportedAt = settings.lastSt3ImportMillis
+        )
+    )
     val b50State: StateFlow<B50UiState> = _b50State.asStateFlow()
+
+    private val _scoreHistories = MutableStateFlow<Map<String, List<ScoreHistoryRecord>>>(emptyMap())
+    val scoreHistories: StateFlow<Map<String, List<ScoreHistoryRecord>>> = _scoreHistories.asStateFlow()
 
     private val _completionState = MutableStateFlow(
         CompletionUiState(
@@ -142,23 +160,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.IO) {
                 chartRepo.ensureLoaded()
             }
+            val initialPttHistory = withContext(Dispatchers.IO) { historyStore.getPttHistory() }
+            val initialScoreHistories = withContext(Dispatchers.IO) { historyStore.getAllChartHistories() }
+            _b50State.update { it.copy(pttHistory = initialPttHistory) }
+            _scoreHistories.value = initialScoreHistories
             _settingsState.update {
                 it.copy(
                     chartDbVersion = chartRepo.version(),
                     chartDbUpdatedAt = chartRepo.updatedAt(),
                     chartCount = chartRepo.allCharts().size,
-                    localOverrideCount = localOverrides.count()
+                    localOverrideCount = localOverrides.count(),
+                    pttHistoryCount = initialPttHistory.size,
+                    scoreHistoryCount = initialScoreHistories.values.sumOf { list -> list.size },
+                    trackedChartCount = initialScoreHistories.count { (_, list) -> list.isNotEmpty() }
                 )
             }
-            if (localOverrides.count() > 0) {
+            // Auto-load previously extracted local snapshot if present before building fallback reports
+            val cachedSnap = RootSt3Extractor.snapshotFile(ctx)
+            if (cachedSnap.exists() && RootSt3Extractor.isValidSqliteFile(cachedSnap)) {
+                loadSnapshot(
+                    dbFile = cachedSnap,
+                    statusPrefix = "已加载本地缓存 ST3 存档",
+                    isExplicitImport = false,
+                    historySource = HistorySource.INITIAL,
+                    historyNote = "初始存档"
+                )
+            } else if (localOverrides.count() > 0) {
                 rebuildReportsFromCurrentRows()
             } else {
                 rebuildCompletionReport()
-            }
-            // Auto-load previously extracted local snapshot if present
-            val cachedSnap = RootSt3Extractor.snapshotFile(ctx)
-            if (cachedSnap.exists() && RootSt3Extractor.isValidSqliteFile(cachedSnap)) {
-                loadSnapshot(cachedSnap, statusPrefix = "已加载本地缓存 ST3 存档")
             }
         }
     }
@@ -169,6 +199,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setB50Filter(filter: B50Filter) {
         _b50State.update { it.copy(filter = filter) }
+    }
+
+    fun togglePttHistoryExpanded() {
+        val next = !_b50State.value.pttHistoryExpanded
+        settings.pttHistoryExpanded = next
+        _b50State.update { it.copy(pttHistoryExpanded = next) }
     }
 
     fun setB50Search(query: String) {
@@ -282,12 +318,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             updatedAtMillis = System.currentTimeMillis()
         )
         localOverrides.upsert(record)
+        val shouldRecordChartHistory = st3Existing == null || clampedScore >= st3Existing
+        if (shouldRecordChartHistory) {
+            historyStore.recordChartScore(
+                chart = chart,
+                score = clampedScore,
+                clearStatus = clearStatus,
+                perfect = cleanPure,
+                shinyPerfect = cleanShiny,
+                far = far.coerceAtLeast(0),
+                lost = lost.coerceAtLeast(0),
+                source = HistorySource.LOCAL_EDIT,
+                updateInPlaceIfSameScore = true
+            )
+        }
         val msg = if (st3Existing != null && st3Existing > clampedScore) {
             "当前 ST3 已有更高成绩 (${PttCalculator.formatScore(st3Existing)})，已沿用更高成绩"
         } else {
             "已保存「${chart.displayTitle}」本地成绩"
         }
-        rebuildReportsFromCurrentRows(statusMessage = msg)
+        rebuildReportsFromCurrentRows(
+            statusMessage = msg,
+            pttHistorySource = HistorySource.LOCAL_EDIT,
+            pttHistoryNote = "更新「${chart.displayTitle}」"
+        )
     }
 
     fun deleteLocalScoreOverride(chart: ChartRecord) {
@@ -300,9 +354,97 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         rebuildReportsFromCurrentRows(settingsMessage = "已清空全部本地分数记录")
     }
 
+    fun snapshotCurrentPtt(note: String = "") {
+        val report = _b50State.value.report ?: return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                historyStore.recordPttSnapshot(
+                    report = report,
+                    source = HistorySource.MANUAL,
+                    note = note,
+                    force = true
+                )
+            }
+            refreshHistoryStates(b50StatusMessage = "已记录当前 PTT 快照 (${report.formattedPotential})")
+        }
+    }
+
+    fun addManualPttRecord(ptt: Double, note: String = "") {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                historyStore.addManualPttRecord(overallPotential = ptt, note = note)
+            }
+            refreshHistoryStates(b50StatusMessage = "已添加 PTT 历史记录 (${PttCalculator.floorTruncate(ptt, 3)})")
+        }
+    }
+
+    fun deletePttHistoryRecord(id: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                historyStore.deletePttRecord(id)
+            }
+            refreshHistoryStates(b50StatusMessage = "已删除 PTT 历史记录")
+        }
+    }
+
+    fun clearPttHistory() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                historyStore.clearPttHistory()
+            }
+            refreshHistoryStates(
+                b50StatusMessage = "已清空 PTT 历史记录",
+                settingsMessage = "已清空 PTT 历史记录"
+            )
+        }
+    }
+
+    fun deleteChartScoreHistory(chartKey: String, recordId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                historyStore.deleteChartScoreRecord(chartKey, recordId)
+            }
+            refreshHistoryStates(b50StatusMessage = "已删除该条分数历史")
+        }
+    }
+
+    fun clearAllScoreHistory() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                historyStore.clearAllScoreHistory()
+            }
+            refreshHistoryStates(settingsMessage = "已清空全部单曲分数历史")
+        }
+    }
+
+    private fun refreshHistoryStates(
+        b50StatusMessage: String? = null,
+        settingsMessage: String? = null
+    ) {
+        val pttHist = historyStore.getPttHistory()
+        val scoreHist = historyStore.getAllChartHistories()
+        _b50State.update {
+            it.copy(
+                pttHistory = pttHist,
+                statusMessage = b50StatusMessage ?: it.statusMessage
+            )
+        }
+        _scoreHistories.value = scoreHist
+        _settingsState.update {
+            it.copy(
+                pttHistoryCount = pttHist.size,
+                scoreHistoryCount = scoreHist.values.sumOf { list -> list.size },
+                trackedChartCount = scoreHist.count { (_, list) -> list.isNotEmpty() },
+                message = settingsMessage ?: it.message
+            )
+        }
+    }
+
     private fun rebuildReportsFromCurrentRows(
         statusMessage: String? = null,
-        settingsMessage: String? = null
+        settingsMessage: String? = null,
+        pttHistorySource: HistorySource? = null,
+        pttHistoryNote: String = ""
     ) {
         if (!chartRepo.isLoaded()) return
         val locals = localOverrides.getAll()
@@ -311,15 +453,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             localOverrides.replaceAll(merged.updatedLocalRecords)
         }
         val finalCount = localOverrides.count()
-        _settingsState.update {
-            it.copy(
-                localOverrideCount = finalCount,
-                message = settingsMessage ?: it.message
-            )
-        }
 
         if (latestSt3Rows.isEmpty() && finalCount == 0) {
             _b50State.update { it.copy(report = null, statusMessage = statusMessage ?: it.statusMessage) }
+            refreshHistoryStates(settingsMessage = settingsMessage)
+            _settingsState.update { it.copy(localOverrideCount = finalCount) }
             rebuildCompletionReport()
             refreshOcrB50Impact()
             return
@@ -328,12 +466,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val report = PttCalculator.buildReportFromMerged(merged) { songId, rc ->
             chartRepo.findChart(songId, rc)
         }
+        if (pttHistorySource != null) {
+            historyStore.recordPttSnapshot(
+                report = report,
+                source = pttHistorySource,
+                note = pttHistoryNote,
+                force = false
+            )
+        } else if (historyStore.pttHistoryCount() == 0 && report.totalCount > 0) {
+            historyStore.recordPttSnapshot(
+                report = report,
+                source = HistorySource.INITIAL,
+                note = "初始记录",
+                force = false
+            )
+        }
+        historyStore.syncFromSt3AndReport(
+            rawRows = emptyList(),
+            report = report,
+            isExplicitImport = false,
+            chartLookup = { songId, rc -> chartRepo.findChart(songId, rc) }
+        )
         _b50State.update {
             it.copy(
                 report = report,
                 statusMessage = statusMessage ?: it.statusMessage
             )
         }
+        _settingsState.update { it.copy(localOverrideCount = finalCount) }
+        refreshHistoryStates(settingsMessage = settingsMessage)
         rebuildCompletionReport()
         refreshOcrB50Impact()
     }
@@ -402,7 +563,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 is St3ExtractResult.Success -> {
                     val now = System.currentTimeMillis()
                     settings.lastSt3ImportMillis = now
-                    loadSnapshot(res.snapshotFile, "已通过 Root 只读镜像提取 ST3 (${res.bytes / 1024} KB)")
+                    loadSnapshot(
+                        dbFile = res.snapshotFile,
+                        statusPrefix = "已通过 Root 只读镜像提取 ST3 (${res.bytes / 1024} KB)",
+                        isExplicitImport = true,
+                        historySource = HistorySource.ST3_IMPORT,
+                        historyNote = "Root 读取 ST3"
+                    )
                 }
                 is St3ExtractResult.Failure -> {
                     _b50State.update {
@@ -427,7 +594,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 is St3ExtractResult.Success -> {
                     val now = System.currentTimeMillis()
                     settings.lastSt3ImportMillis = now
-                    loadSnapshot(res.snapshotFile, "已导入 ST3 文件 (${res.bytes / 1024} KB)")
+                    loadSnapshot(
+                        dbFile = res.snapshotFile,
+                        statusPrefix = "已导入 ST3 文件 (${res.bytes / 1024} KB)",
+                        isExplicitImport = true,
+                        historySource = HistorySource.ST3_IMPORT,
+                        historyNote = "手动导入 ST3"
+                    )
                 }
                 is St3ExtractResult.Failure -> {
                     _b50State.update {
@@ -442,7 +615,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun loadSnapshot(dbFile: File, statusPrefix: String) {
+    private suspend fun loadSnapshot(
+        dbFile: File,
+        statusPrefix: String,
+        isExplicitImport: Boolean = true,
+        historySource: HistorySource = HistorySource.ST3_IMPORT,
+        historyNote: String = ""
+    ) {
         runCatching {
             withContext(Dispatchers.IO) { chartRepo.ensureLoaded() }
             val rows = St3DatabaseReader.readScores(dbFile)
@@ -456,6 +635,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val report = PttCalculator.buildReportFromMerged(merged) { songId, rc ->
                 chartRepo.findChart(songId, rc)
+            }
+            withContext(Dispatchers.IO) {
+                val now = System.currentTimeMillis()
+                if (isExplicitImport) {
+                    historyStore.recordPttSnapshot(
+                        report = report,
+                        source = historySource,
+                        note = historyNote,
+                        timestampMillis = now,
+                        force = false
+                    )
+                } else if (historyStore.pttHistoryCount() == 0 && report.totalCount > 0) {
+                    historyStore.recordPttSnapshot(
+                        report = report,
+                        source = HistorySource.INITIAL,
+                        note = historyNote.ifBlank { "初始存档" },
+                        timestampMillis = now,
+                        force = false
+                    )
+                }
+                historyStore.syncFromSt3AndReport(
+                    rawRows = rows,
+                    report = report,
+                    isExplicitImport = isExplicitImport,
+                    importedAtMillis = now,
+                    chartLookup = { songId, rc -> chartRepo.findChart(songId, rc) }
+                )
             }
             Triple(report, merged.overriddenKeys.size, localOverrides.count())
         }.onSuccess { (report, activeOverrideCount, totalLocalCount) ->
@@ -471,6 +677,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             _settingsState.update { it.copy(localOverrideCount = totalLocalCount) }
+            refreshHistoryStates()
             rebuildCompletionReport()
             refreshOcrB50Impact()
         }.onFailure { err ->
@@ -480,6 +687,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     errorTitle = "解析 ST3 数据库失败",
                     errorDetail = err.message ?: err.javaClass.simpleName
                 )
+            }
+            if (_b50State.value.report == null) {
+                if (localOverrides.count() > 0) {
+                    rebuildReportsFromCurrentRows()
+                } else {
+                    rebuildCompletionReport()
+                }
             }
         }
     }
@@ -706,7 +920,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 val cachedSnap = RootSt3Extractor.snapshotFile(ctx)
                 if (cachedSnap.exists() && RootSt3Extractor.isValidSqliteFile(cachedSnap)) {
-                    loadSnapshot(cachedSnap, statusPrefix = "已按新定数表重算 ST3 存档")
+                    loadSnapshot(
+                        dbFile = cachedSnap,
+                        statusPrefix = "已按新定数表重算 ST3 存档",
+                        isExplicitImport = true,
+                        historySource = HistorySource.DB_UPDATE,
+                        historyNote = "定数表更新至 v$ver"
+                    )
                 } else {
                     rebuildCompletionReport()
                 }

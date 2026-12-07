@@ -285,3 +285,44 @@ data class CompletionReport(
     val hasScores: Boolean,
     val generatedAtMillis: Long = System.currentTimeMillis()
 )
+
+@Serializable
+enum class HistorySource(val label: String) {
+    INITIAL("初始存档"),
+    ST3_IMPORT("ST3 导入"),
+    LOCAL_EDIT("本地修改"),
+    MANUAL("手动记录"),
+    DB_UPDATE("定数更新")
+}
+
+@Serializable
+data class PttHistoryRecord(
+    val id: String,
+    val timestampMillis: Long,
+    val overallPotential: Double,
+    val b50Average: Double,
+    val b10Average: Double,
+    val b50Floor: Double = 0.0,
+    val b10Floor: Double = 0.0,
+    val source: HistorySource = HistorySource.ST3_IMPORT,
+    val note: String = ""
+)
+
+@Serializable
+data class ScoreHistoryRecord(
+    val id: String,
+    val songId: String,
+    val ratingClass: Int,
+    val score: Int,
+    val perfect: Int = 0,
+    val shinyPerfect: Int = 0,
+    val far: Int = 0,
+    val lost: Int = 0,
+    val clearType: Int,
+    val playPotential: Double = 0.0,
+    val timestampMillis: Long,
+    val source: HistorySource = HistorySource.ST3_IMPORT,
+    val note: String = ""
+) {
+    val chartKey: String get() = "$songId#$ratingClass"
+}

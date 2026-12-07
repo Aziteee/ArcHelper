@@ -84,6 +84,7 @@ import com.archelper.app.core.model.CompletionReport
 import com.archelper.app.core.model.CompletionSortMode
 import com.archelper.app.core.model.CompletionStats
 import com.archelper.app.core.model.ConstantSection
+import com.archelper.app.core.model.ScoreHistoryRecord
 import com.archelper.app.core.ptt.PttCalculator
 import com.archelper.app.ui.CompletionUiState
 import com.archelper.app.ui.components.ChartScoreDetailDialog
@@ -98,6 +99,7 @@ private val DIFF_FILTERS = listOf(null, "PST", "PRS", "FTR", "BYD", "ETR", "INS"
 @Composable
 fun CompletionScreen(
     state: CompletionUiState,
+    scoreHistories: Map<String, List<ScoreHistoryRecord>>,
     isLoadingSt3: Boolean,
     chartDbVersion: String,
     onExtractRoot: () -> Unit,
@@ -114,6 +116,7 @@ fun CompletionScreen(
     onSimulateTargetImpact: (ChartRecord, Int, Boolean) -> B50Impact?,
     onSaveLocalScore: (ChartRecord, Int, ClearStatus, Int, Int, Int, Int) -> Unit,
     onDeleteLocalOverride: (ChartRecord) -> Unit,
+    onDeleteScoreHistory: (String, String) -> Unit = { _, _ -> },
     onFindB50Rank: (String) -> Int? = { null },
     modifier: Modifier = Modifier
 ) {
@@ -297,9 +300,11 @@ fun CompletionScreen(
             hasScores = report?.hasScores == true,
             b50Rank = onFindB50Rank(entry.chart.key),
             hasLocalOverride = entry.scored?.isLocalOverride == true,
+            scoreHistory = scoreHistories[entry.chart.key].orEmpty(),
             onSimulateTargetImpact = onSimulateTargetImpact,
             onSaveLocalScore = onSaveLocalScore,
             onDeleteLocalOverride = onDeleteLocalOverride,
+            onDeleteScoreHistory = onDeleteScoreHistory,
             onDismiss = { selectedChartKey = null }
         )
     }

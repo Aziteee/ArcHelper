@@ -66,12 +66,16 @@ fun SettingsScreen(
     onDynamicColorChange: (Boolean) -> Unit,
     onUpdateChartDb: () -> Unit,
     onClearLocalOverrides: () -> Unit = {},
+    onClearPttHistory: () -> Unit = {},
+    onClearScoreHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var apiKeyInput by remember(state.deepSeekApiKey) { mutableStateOf(state.deepSeekApiKey) }
     var pkgInput by remember(state.arcaeaPackage) { mutableStateOf(state.arcaeaPackage) }
     var showKey by remember { mutableStateOf(false) }
     var showClearOverridesConfirm by remember { mutableStateOf(false) }
+    var showClearPttHistoryConfirm by remember { mutableStateOf(false) }
+    var showClearScoreHistoryConfirm by remember { mutableStateOf(false) }
 
     val colorScheme = MaterialTheme.colorScheme
     val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -231,6 +235,31 @@ fun SettingsScreen(
                 ) {
                     Text("清空本地分数记录 (${state.localOverrideCount})")
                 }
+
+                HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+                Text(
+                    "历史折线记录：PTT 历史 ${state.pttHistoryCount} 条 · 单曲历史 ${state.scoreHistoryCount} 条（覆盖 ${state.trackedChartCount} 张谱面）。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { showClearPttHistoryConfirm = true },
+                        enabled = state.pttHistoryCount > 0,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("清空 PTT 历史", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { showClearScoreHistoryConfirm = true },
+                        enabled = state.scoreHistoryCount > 0,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("清空单曲历史", maxLines = 1)
+                    }
+                }
             }
         }
 
@@ -288,6 +317,44 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showClearOverridesConfirm = false }) { Text("取消") }
+            }
+        )
+    }
+
+    if (showClearPttHistoryConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearPttHistoryConfirm = false },
+            title = { Text("确认清空 PTT 历史记录？") },
+            text = { Text("将清除全部 ${state.pttHistoryCount} 条 PTT 历史折线记录，不影响当前 B50 成绩。") },
+            confirmButton = {
+                Button(onClick = {
+                    onClearPttHistory()
+                    showClearPttHistoryConfirm = false
+                }) {
+                    Text("确认清空")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearPttHistoryConfirm = false }) { Text("取消") }
+            }
+        )
+    }
+
+    if (showClearScoreHistoryConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearScoreHistoryConfirm = false },
+            title = { Text("确认清空单曲分数历史？") },
+            text = { Text("将清除全部 ${state.scoreHistoryCount} 条单曲历史折线记录（共 ${state.trackedChartCount} 张谱面），不影响当前 ST3 存档和本地最高分。") },
+            confirmButton = {
+                Button(onClick = {
+                    onClearScoreHistory()
+                    showClearScoreHistoryConfirm = false
+                }) {
+                    Text("确认清空")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearScoreHistoryConfirm = false }) { Text("取消") }
             }
         )
     }

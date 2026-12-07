@@ -61,6 +61,8 @@ import com.archelper.app.core.model.B50Report
 import com.archelper.app.core.model.ChartRecord
 import com.archelper.app.core.model.ClearStatus
 import com.archelper.app.core.model.CompletionEntry
+import com.archelper.app.core.model.PttHistoryRecord
+import com.archelper.app.core.model.ScoreHistoryRecord
 import com.archelper.app.core.model.ScoredChart
 import com.archelper.app.core.ptt.PttCalculator
 import com.archelper.app.ui.B50Filter
@@ -69,10 +71,12 @@ import com.archelper.app.ui.components.ChartScoreDetailDialog
 import com.archelper.app.ui.components.SongJacketImage
 import com.archelper.app.ui.theme.LocalArcColors
 import com.archelper.app.ui.theme.difficultyColor
+import java.util.Locale
 
 @Composable
 fun B50Screen(
     state: B50UiState,
+    scoreHistories: Map<String, List<ScoreHistoryRecord>>,
     onExtractRoot: () -> Unit,
     onPickSt3File: () -> Unit,
     onExportReport: () -> Unit,
@@ -82,10 +86,17 @@ fun B50Screen(
     onSimulateTargetImpact: (ChartRecord, Int, Boolean) -> B50Impact?,
     onSaveLocalScore: (ChartRecord, Int, ClearStatus, Int, Int, Int, Int) -> Unit,
     onDeleteLocalOverride: (ChartRecord) -> Unit,
+    onSnapshotPtt: (String) -> Unit,
+    onAddManualPtt: (Double, String) -> Unit,
+    onDeletePttHistory: (String) -> Unit,
+    onClearPttHistory: () -> Unit,
+    onTogglePttHistoryExpanded: () -> Unit,
+    onDeleteScoreHistory: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val report = state.report
     var selectedChartKey by remember { mutableStateOf<String?>(null) }
+    var showPttHistoryDialog by remember { mutableStateOf(false) }
     val selectedPair = remember(report, selectedChartKey) {
         val key = selectedChartKey ?: return@remember null
         val idx = report?.allScores?.indexOfFirst { it.chart.key == key } ?: -1
@@ -151,7 +162,19 @@ fun B50Screen(
 
         if (report != null) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                PotentialSummaryCard(report = report)
+                PotentialSummaryCard(
+                    report = report,
+                    pttHistory = state.pttHistory
+                )
+            }
+
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                PttHistoryCard(
+                    history = state.pttHistory,
+                    expanded = state.pttHistoryExpanded,
+                    onToggleExpanded = onTogglePttHistoryExpanded,
+                    onOpenDetailDialog = { showPttHistoryDialog = true }
+                )
             }
 
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -180,6 +203,16 @@ fun B50Screen(
                     onPickSt3File = onPickSt3File
                 )
             }
+            if (state.pttHistory.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    PttHistoryCard(
+                        history = state.pttHistory,
+                        expanded = state.pttHistoryExpanded,
+                        onToggleExpanded = onTogglePttHistoryExpanded,
+                        onOpenDetailDialog = { showPttHistoryDialog = true }
+                    )
+                }
+            }
         }
     }
 
@@ -189,10 +222,24 @@ fun B50Screen(
             hasScores = true,
             b50Rank = rank,
             hasLocalOverride = scored.isLocalOverride,
+            scoreHistory = scoreHistories[scored.chart.key].orEmpty(),
             onSimulateTargetImpact = onSimulateTargetImpact,
             onSaveLocalScore = onSaveLocalScore,
             onDeleteLocalOverride = onDeleteLocalOverride,
+            onDeleteScoreHistory = onDeleteScoreHistory,
             onDismiss = { selectedChartKey = null }
+        )
+    }
+
+    if (showPttHistoryDialog) {
+        PttHistoryDetailDialog(
+            history = state.pttHistory,
+            currentReport = report,
+            onSnapshotCurrent = onSnapshotPtt,
+            onAddManualPtt = onAddManualPtt,
+            onDeleteRecord = onDeletePttHistory,
+            onClearAll = onClearPttHistory,
+            onDismiss = { showPttHistoryDialog = false }
         )
     }
 }
@@ -265,7 +312,10 @@ private fun ActionHeaderCard(
 }
 
 @Composable
-private fun PotentialSummaryCard(report: B50Report) {
+private fun PotentialSummaryCard(
+    report: B50Report,
+    pttHistory: List<PttHistoryRecord>
+) {
     val arcColors = LocalArcColors.current
     val colorScheme = MaterialTheme.colorScheme
     val gradient = Brush.linearGradient(
@@ -274,6 +324,11 @@ private fun PotentialSummaryCard(report: B50Report) {
             colorScheme.secondaryContainer
         )
     )
+    val recentDelta = remember(pttHistory) {
+        if (pttHistory.size >= 2) {
+            pttHistory.last().overallPotential - pttHistory[pttHistory.lastIndex - 1].overallPotential
+        } else null
+    }
     Card(
         shape = RoundedCornerShape(20.dp),
         border = BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.35f))
@@ -290,12 +345,36 @@ private fun PotentialSummaryCard(report: B50Report) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text(
-                        text = "Potential",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                        letterSpacing = 1.2.sp
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Potential",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                            letterSpacing = 1.2.sp
+                        )
+                        if (recentDelta != null) {
+                            val dClr = when {
+                                recentDelta > 0.00001 -> arcColors.success
+                                recentDelta < -0.00001 -> colorScheme.error
+                                else -> colorScheme.onSurfaceVariant
+                            }
+                            Surface(
+                                color = colorScheme.surface.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = String.format(Locale.US, "较上次 %+.3f", recentDelta),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold,
+                                    color = dClr,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
                     Text(
                         text = report.formattedPotential,
                         style = MaterialTheme.typography.displayMedium.copy(

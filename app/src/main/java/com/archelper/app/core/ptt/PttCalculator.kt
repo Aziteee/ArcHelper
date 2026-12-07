@@ -69,14 +69,19 @@ object PttCalculator {
         }
     }
 
-    fun formatRelativeTime(rawDate: Long, nowMillis: Long = System.currentTimeMillis()): String {
-        if (rawDate < 1_000L) return ""
-        val dateMillis = when {
+    fun normalizeDateMillis(rawDate: Long): Long {
+        if (rawDate < 1_000L) return 0L
+        return when {
             rawDate >= 100_000_000_000L -> rawDate
             rawDate >= 100_000_000L -> rawDate * 1_000L
             rawDate >= 100_000L -> rawDate * 1_000_000L
             else -> rawDate * 1_000_000_000L
         }
+    }
+
+    fun formatRelativeTime(rawDate: Long, nowMillis: Long = System.currentTimeMillis()): String {
+        val dateMillis = normalizeDateMillis(rawDate)
+        if (dateMillis <= 0L) return ""
         val diffSeconds = ((nowMillis - dateMillis) / 1000L).coerceAtLeast(0L)
         return when {
             diffSeconds < 60L -> "${diffSeconds}s"
