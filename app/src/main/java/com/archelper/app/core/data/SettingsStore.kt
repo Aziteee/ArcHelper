@@ -72,6 +72,12 @@ class SettingsStore(context: Context) {
             prefs.edit().putBoolean(KEY_PTT_HISTORY_EXPANDED, value).apply()
         }
 
+    var autoReadSt3OnLaunch: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_READ_ST3_ON_LAUNCH, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_AUTO_READ_ST3_ON_LAUNCH, value).apply()
+        }
+
     companion object {
         const val DEFAULT_ARCAEA_PKG = "moe.low.arc"
         private const val KEY_DEEPSEEK_API = "deepseek_api_key"
@@ -83,5 +89,6 @@ class SettingsStore(context: Context) {
         private const val KEY_COMPLETION_LOWER = "completion_lower_tenths"
         private const val KEY_COMPLETION_HIDE_UNPLAYED = "completion_hide_unplayed"
         private const val KEY_PTT_HISTORY_EXPANDED = "ptt_history_expanded"
+        private const val KEY_AUTO_READ_ST3_ON_LAUNCH = "auto_read_st3_on_launch"
     }
 }

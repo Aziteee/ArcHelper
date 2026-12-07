@@ -62,6 +62,7 @@ import com.archelper.app.ui.SettingsUiState
 fun SettingsScreen(
     state: SettingsUiState,
     onSaveSettings: (apiKey: String, arcaeaPackage: String) -> Unit,
+    onAutoReadSt3OnLaunchChange: (Boolean) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onUpdateChartDb: () -> Unit,
@@ -171,6 +172,31 @@ fun SettingsScreen(
 
                 Button(onClick = { onSaveSettings(apiKeyInput, pkgInput) }) {
                     Text("保存设置")
+                }
+
+                HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "启动时自动读取 ST3 存档",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "每次打开软件时自动通过 Root 读取最新的本地 ST3 存档",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.autoReadSt3OnLaunch,
+                        onCheckedChange = onAutoReadSt3OnLaunchChange
+                    )
                 }
 
                 if (state.message != null) {

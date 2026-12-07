@@ -94,6 +94,7 @@ data class CompletionUiState(
 data class SettingsUiState(
     val deepSeekApiKey: String = "",
     val arcaeaPackage: String = SettingsStore.DEFAULT_ARCAEA_PKG,
+    val autoReadSt3OnLaunch: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColorEnabled: Boolean = true,
     val chartDbVersion: String = "",
@@ -149,6 +150,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         SettingsUiState(
             deepSeekApiKey = settings.deepSeekApiKey,
             arcaeaPackage = settings.arcaeaPackage,
+            autoReadSt3OnLaunch = settings.autoReadSt3OnLaunch,
             themeMode = settings.themeMode,
             dynamicColorEnabled = settings.dynamicColorEnabled
         )
@@ -177,18 +179,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             // Auto-load previously extracted local snapshot if present before building fallback reports
             val cachedSnap = RootSt3Extractor.snapshotFile(ctx)
+            val autoReadOnLaunch = settings.autoReadSt3OnLaunch
             if (cachedSnap.exists() && RootSt3Extractor.isValidSqliteFile(cachedSnap)) {
                 loadSnapshot(
                     dbFile = cachedSnap,
                     statusPrefix = "已加载本地缓存 ST3 存档",
                     isExplicitImport = false,
                     historySource = HistorySource.INITIAL,
-                    historyNote = "初始存档"
+                    historyNote = "初始存档",
+                    emitStatusMessage = !autoReadOnLaunch
                 )
             } else if (localOverrides.count() > 0) {
                 rebuildReportsFromCurrentRows()
             } else {
                 rebuildCompletionReport()
+            }
+
+            if (autoReadOnLaunch) {
+                performRootSt3Extract(
+                    statusPrefixBuilder = { bytes -> "已自动通过 Root 读取 ST3 (${bytes / 1024} KB)" },
+                    historyNote = "启动自动读取 ST3"
+                )
             }
         }
     }
@@ -555,30 +566,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun extractSt3ViaRoot() {
         viewModelScope.launch {
-            _b50State.update {
-                it.copy(isLoading = true, errorTitle = null, errorDetail = null, statusMessage = null)
+            performRootSt3Extract(
+                statusPrefixBuilder = { bytes -> "已通过 Root 只读镜像提取 ST3 (${bytes / 1024} KB)" },
+                historyNote = "Root 读取 ST3"
+            )
+        }
+    }
+
+    private suspend fun performRootSt3Extract(
+        statusPrefixBuilder: (bytes: Long) -> String,
+        historyNote: String
+    ) {
+        _b50State.update {
+            it.copy(isLoading = true, errorTitle = null, errorDetail = null, statusMessage = null)
+        }
+        withContext(Dispatchers.IO) { chartRepo.ensureLoaded() }
+        when (val res = RootSt3Extractor.extractFromRoot(ctx, settings.arcaeaPackage)) {
+            is St3ExtractResult.Success -> {
+                val now = System.currentTimeMillis()
+                settings.lastSt3ImportMillis = now
+                loadSnapshot(
+                    dbFile = res.snapshotFile,
+                    statusPrefix = statusPrefixBuilder(res.bytes),
+                    isExplicitImport = true,
+                    historySource = HistorySource.ST3_IMPORT,
+                    historyNote = historyNote
+                )
             }
-            chartRepo.ensureLoaded()
-            when (val res = RootSt3Extractor.extractFromRoot(ctx, settings.arcaeaPackage)) {
-                is St3ExtractResult.Success -> {
-                    val now = System.currentTimeMillis()
-                    settings.lastSt3ImportMillis = now
-                    loadSnapshot(
-                        dbFile = res.snapshotFile,
-                        statusPrefix = "已通过 Root 只读镜像提取 ST3 (${res.bytes / 1024} KB)",
-                        isExplicitImport = true,
-                        historySource = HistorySource.ST3_IMPORT,
-                        historyNote = "Root 读取 ST3"
+            is St3ExtractResult.Failure -> {
+                _b50State.update {
+                    it.copy(
+                        isLoading = false,
+                        errorTitle = res.title,
+                        errorDetail = res.detail
                     )
-                }
-                is St3ExtractResult.Failure -> {
-                    _b50State.update {
-                        it.copy(
-                            isLoading = false,
-                            errorTitle = res.title,
-                            errorDetail = res.detail
-                        )
-                    }
                 }
             }
         }
@@ -620,7 +641,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         statusPrefix: String,
         isExplicitImport: Boolean = true,
         historySource: HistorySource = HistorySource.ST3_IMPORT,
-        historyNote: String = ""
+        historyNote: String = "",
+        emitStatusMessage: Boolean = true
     ) {
         runCatching {
             withContext(Dispatchers.IO) { chartRepo.ensureLoaded() }
@@ -671,7 +693,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     isLoading = false,
                     report = report,
                     lastImportedAt = settings.lastSt3ImportMillis,
-                    statusMessage = "$statusPrefix · 共解析 ${report.totalCount} 条成绩$overrideSuffix",
+                    statusMessage = if (emitStatusMessage) {
+                        "$statusPrefix · 共解析 ${report.totalCount} 条成绩$overrideSuffix"
+                    } else {
+                        null
+                    },
                     errorTitle = null,
                     errorDetail = null
                 )
@@ -892,6 +918,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 message = "设置已保存"
             )
         }
+    }
+
+    fun setAutoReadSt3OnLaunch(enabled: Boolean) {
+        settings.autoReadSt3OnLaunch = enabled
+        _settingsState.update { it.copy(autoReadSt3OnLaunch = enabled) }
     }
 
     fun setThemeMode(mode: ThemeMode) {

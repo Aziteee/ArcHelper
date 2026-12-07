@@ -307,6 +307,7 @@ private fun ArcHelperApp(
                     MainTab.SETTINGS -> SettingsScreen(
                         state = settingsState,
                         onSaveSettings = { key, pkg -> viewModel.saveSettings(key, pkg) },
+                        onAutoReadSt3OnLaunchChange = { viewModel.setAutoReadSt3OnLaunch(it) },
                         onThemeModeChange = { viewModel.setThemeMode(it) },
                         onDynamicColorChange = { viewModel.setDynamicColor(it) },
                         onUpdateChartDb = { viewModel.updateChartDatabase() },
